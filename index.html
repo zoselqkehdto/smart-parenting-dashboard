@@ -1844,10 +1844,17 @@
             `).join('');
 
             // 다른 시기 미리보기 탭
+            const SHORT_STAGE_LABELS = {
+                stage_0_1m: '0~1개월',
+                stage_1_2m: '1~2개월',
+                stage_2_4m: '3~4개월',
+                stage_4_6m: '5~6개월',
+                stage_6_12m: '7~12개월'
+            };
             document.getElementById('stage-selector-pills').innerHTML = GROWTH_STAGES.map(s => {
                 const isSelected = s.id === stage.id;
                 const isCurrent = s.id === currentStageId;
-                const shortName = s.badge.split(' ')[0];
+                const shortName = SHORT_STAGE_LABELS[s.id] || s.badge.split(' ')[0];
                 return `
                     <button onclick="selectPreviewStage('${s.id}')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
                         isSelected
