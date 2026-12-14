@@ -1,16 +1,22 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     스마트 육아 음성 대시보드 v4.4 (merged)
+     스마트 육아 음성 대시보드 v4.6 (merged)
      base : smart-parenting-dashboard-v4.3-merged.html (기능 전부 유지)
      voice: mini-apps/smart-parenting-dashboard/index.html 의 음성 개선 모듈 병합
             - 중복 기록 방지: 1.5초 쿨다운 + 동일 문장 5초 디바운스 + resultIndex 추적
             - speakCompletionAndStop: TTS 완료 안내 + 자기 목소리 재인식 차단
-            - 호출어(빅스비/시리) 대기 모드 (v4.4: 명령 1건 처리 후에는 자동 종료)
+            - 호출어(빅스비/시리) 대기 모드 (v4.6: 명령 1건 처리 후에도 [호출대기] 상태는 그대로 유지)
             - v4.3: 450ms 중간 결과(interim) 즉시 확정 -> isFinal 2~3초 지연 제거
                     (중복 실행 방지: isVoiceExecutionLocked + lastExecutedTranscript 5초 디바운스)
             - v4.4: 수면 종료·길이 인식("낮잠 끝났어" 타이머 없이도 60분 기록,
                     "낮잠 1시간 잤어"/"두시간 낮잠"/"낮잠 1시간반" 등 시간·분 직접 기록)
                     + 명령 완료 후 음성 대기 자동 종료(마이크 정지, 9초 -> 4.5초)
+            - v4.5: 육아 테마 앱 아이콘(젖병+하트+달) + manifest.json + PWA link 태그
+            - v4.6: [호출대기] 유지 수정 — 명령이 끝나도 사용자가 켜 둔 호출대기는 꺼지지 않음
+                    (TTS 동안만 마이크를 닫았다가 TTS 종료 후 자동 복귀)
+                    + 이유식·수유 용량 오인식 수정("이유식 60g" -> 80g): 중간 결과(interim)는
+                      숫자가 있을 때만 즉시 확정, 예순/일흔/여든/아흔/쉰/마흔/서른/스물 등
+                      고유어 수사 정규화 추가
      ============================================================ -->
 <html lang="ko">
 <head>
@@ -25,7 +31,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
     <link rel="manifest" href="manifest.json">
-    <title>스마트 육아 음성 대시보드 v4.4 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v4.6 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -2422,6 +2428,8 @@
         //          + 쿨다운 1.5초 / 재시작 폴링 200ms / onend 지연 250·150ms
         //    v4.4: 명령 완료 후 음성 대기(재시작) 중단 + 깨어있는 창 9초 -> 4.5초
         //          + 수면 종료/길이 인식("낮잠 끝났어", "낮잠 1시간 잤어")
+        //    v4.6: 명령 1건 처리 후 => 사용자가 켜 둔 [호출대기] 유지(TTS 동안만 마이크 닫음)
+        //          + 이유식·수유 용량 오인식 수정("이유식 60g" -> 80g)
         // ==========================================
         let recognition = null;
         let isStandbyMode = false;
@@ -2469,7 +2477,10 @@
 
         // 중간(interim) 결과가 "그대로 실행해도 안전한 완성형 명령"인지 판별
         // - "잠깐"·"잠시" 같은 부사는 제외
-        // - 수유·이유식은 용량 숫자가 없으면 권장량으로 잘못 기록될 수 있어, "줬어/먹었어"처럼 문장이 끝난 경우만 허용
+        // - v4.6: 수유·이유식은 **숫자가 실제로 들어 있을 때만** 450ms 즉시 확정
+        //         (숫자 없는 "이유식 먹었어"/"수유 했어"를 중간 결과로 확정하면
+        //          기본값 80g/140ml 로 잘못 기록됨 -> "이유식 60g" 이 80g 으로 남던 원인)
+        //         숫자를 정말 안 말했으면 최종 결과(isFinal) 경로에서 기본값으로 정상 기록됨
         function isInterimCommittable(text) {
             const t = normalizeKoreanNumbers((text || '').replace(/\s+/g, ' ').trim());
             if (!t || t.length < 2) return false;
@@ -2482,11 +2493,9 @@
             // 2) 기저귀 계열은 용량 숫자가 필요 없음
             if (/(기저귀|기저기|응아|응가|대변|소변|오줌|똥|쉬했|쉬야|갈았|교체|쌌)/.test(t)) return true;
 
-            // 3) 수유·이유식: 용량 숫자가 있거나 "줬어/먹었어"처럼 문장이 끝났을 때
+            // 3) 수유·이유식: 숫자가 있을 때만 즉시 확정 (없으면 최종 결과까지 기다림)
             if (/(수유|분유|모유|직수|젖|우유|맘마|이유식|이유\s*식|미음|진밥|죽|밥|퓨레)/.test(t)) {
-                if (/\d/.test(t)) return true;
-                if (/(줬|주었|먹었|먹였|했어|했음|먹음|먹어)/.test(t)) return true;
-                return false;
+                return /\d/.test(t);
             }
 
             return true;
@@ -2533,7 +2542,7 @@
 
         function resetSpeechSessionAfterCommand(recInstance, keepStandby) {
             // 1회 명령 처리가 끝났으니 듣기(isAwakeForCommand)는 즉시 OFF,
-            // 호출 대기(isStandbyMode)는 옵션대로 유지(기본: 끔)
+            // 호출 대기(isStandbyMode)는 옵션대로 유지 (v4.6: 사용자가 켜 둔 호출대기는 유지)
             isAwakeForCommand = false;
             clearTimeout(awakeTimeout);
             clearTimeout(restartTimer);
@@ -2551,9 +2560,13 @@
             updateVoiceVisualState();
         }
 
+        // 마이크 세션 재시작 재시도 횟수 (무한 루프 방지용 상한)
+        let recRestartRetry = 0;
+
         function restartListening() {
             clearTimeout(restartTimer);
             if (!(isStandbyMode || isAwakeForCommand)) {
+                recRestartRetry = 0;
                 updateVoiceVisualState();
                 return;
             }
@@ -2561,42 +2574,77 @@
             if (!recognition) return;
             // 쿨다운 잠금 중이거나 TTS가 말하는 중에는 절대 마이크를 다시 열지 않음 (자기 목소리 재인식 차단)
             // v4.3: 잠금 해제·TTS 종료 직후 200ms 안에 바로 재시작 (기존 600ms)
-            if (isVoiceExecutionLocked || isTtsSpeaking()) {
+            // v4.6: 직전 세션의 onend 가 아직 도착하지 않았을 때(isRecActive)도 포기하지 않고 잠시 후 재시도
+            if (isVoiceExecutionLocked || isTtsSpeaking() || isRecActive) {
+                recRestartRetry += 1;
+                if (recRestartRetry > 40) {   // 약 8초 동안 안 열리면 이번 재시도는 포기
+                    recRestartRetry = 0;
+                    updateVoiceVisualState();
+                    return;
+                }
                 restartTimer = setTimeout(restartListening, 200);
                 return;
             }
-            if (isRecActive) return;
             processedResultIndices.clear();
             try {
                 recognition.start();
+                recRestartRetry = 0;
             } catch (e) {
                 restartTimer = setTimeout(restartListening, 700);
             }
         }
 
-        // v4.4: 명령이 한 번 끝나면 호출 대기로 되돌리지 않고 마이크·재시작 루프를 완전히 끈다
-        //       ("음성 대기중이 너무 오래 떠 있음" 문제 해결)
+        // v4.6: 명령이 한 번 끝나도 사용자가 켜 둔 [호출대기]는 그대로 유지한다
+        //       - TTS 재생 동안만 듣기창을 닫고 마이크를 정지(자기 목소리 재인식 차단)
+        //       - TTS가 끝나면(끔 상태면 즉시, iOS onend 미도착은 6초 워치독) 호출대기 복원 + 다시 듣기
+        //       - 한 번짜리 버튼 등 호출대기가 꺼져 있던 경우는 그대로 OFF 유지
         let ttsSpeakToken = 0;
 
         function speakCompletionAndStop(spokenMessage, recInstance) {
-            // 0. 대기 중인 450ms 중간 확정 타이머 취소
+            // 0. 이 명령을 시작할 당시의 호출대기 상태를 기억 (v4.6: 완료 후 이 상태로 되돌림)
+            const keepStandby = isStandbyMode;
+
+            // 1. 대기 중인 450ms 중간 확정 타이머 취소
             clearInterimCommit();
 
-            // 1. TTS 재생 전에 마이크와 재시작 루프를 먼저 완전히 정지 -> TTS 자기 목소리 재인식 100% 차단
-            //    v4.4: isStandbyMode 까지 내려서 명령 1회 처리 후에는 절대 다시 듣지 않음
-            isStandbyMode = false;
+            // 2. TTS 재생 전에 듣기창과 마이크를 먼저 닫음 -> TTS 자기 목소리 재인식 100% 차단
+            //    (호출대기 플래그는 keepStandby 로 복원할 예정)
             isAwakeForCommand = false;
             clearTimeout(awakeTimeout);
-            resetSpeechSessionAfterCommand(recInstance || recognition, false);
+            clearTimeout(restartTimer);
+            resetSpeechSessionAfterCommand(recInstance || recognition, keepStandby);
 
-            // 2. 화면에 확인 문구 표시
+            // 3. 화면에 확인 문구 표시
             const transcriptEl = document.getElementById('voice-transcript-text');
+            const doneLabel = keepStandby ? '음성 호출대기 유지 중' : '음성인식 자동 종료됨';
             if (transcriptEl && spokenMessage) {
                 transcriptEl.innerHTML =
-                    `✅ <strong class="text-emerald-700 dark:text-emerald-300">"${spokenMessage}"</strong> <span class="text-xs font-extrabold text-slate-500">(음성인식 자동 종료됨)</span>`;
+                    `✅ <strong class="text-emerald-700 dark:text-emerald-300">"${spokenMessage}"</strong> <span class="text-xs font-extrabold text-slate-500">(${doneLabel})</span>`;
             }
 
-            // 3. 완료 안내 TTS 1회 재생 (끝나도 마이크는 다시 열지 않음)
+            // 4. 호출대기를 켜 두었던 경우: TTS가 끝나는 시점에 호출대기 복원 + 다시 듣기
+            let standbyRestored = false;
+            const restoreStandbyIfNeeded = () => {
+                if (standbyRestored) return;
+                standbyRestored = true;
+                if (!keepStandby) {
+                    // 한 번짜리 실행(호출대기 OFF) -> 그대로 OFF 유지
+                    isAwakeForCommand = false;
+                    updateVoiceVisualState();
+                    return;
+                }
+                isAwakeForCommand = false;
+                isStandbyMode = true;
+                updateVoiceVisualState();
+                restartListening();
+                const el = document.getElementById('voice-transcript-text');
+                if (el && spokenMessage) {
+                    el.innerHTML =
+                        `✅ <strong class="text-emerald-700 dark:text-emerald-300">"${spokenMessage}"</strong> <span class="text-xs font-extrabold text-slate-500">(음성 호출대기 유지 중)</span>`;
+                }
+            };
+
+            // 5. 완료 안내 TTS 1회 재생 (끝나면 호출대기 복원)
             try {
                 if (settings.ttsEnabled && spokenMessage && ('speechSynthesis' in window)) {
                     window.speechSynthesis.cancel();
@@ -2604,15 +2652,24 @@
                     utter.lang = 'ko-KR';
                     utter.rate = 1.02;
                     utter.pitch = 1.05;
+                    utter.onend = restoreStandbyIfNeeded;
+                    utter.onerror = restoreStandbyIfNeeded;
                     window.speechSynthesis.speak(utter);
                     // iOS Safari에서 onend가 오지 않아 speechSynthesis.speaking 이 계속 true 로 남는 경우만 정리
+                    // + 그 경우에도 호출대기는 워치독에서 복원
                     const myToken = ++ttsSpeakToken;
                     setTimeout(() => {
                         if (myToken !== ttsSpeakToken) return;   // 그 사이 새 안내가 나갔으면 건드리지 않음
                         try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+                        restoreStandbyIfNeeded();
                     }, 6000);
+                } else {
+                    // TTS 꺼짐 -> 바로 호출대기 복원(마이크는 실행 쿨다운 끝난 뒤 다시 염)
+                    restoreStandbyIfNeeded();
                 }
-            } catch (e) {}
+            } catch (e) {
+                restoreStandbyIfNeeded();
+            }
         }
 
         function initSpeechRecognition() {
@@ -2713,9 +2770,14 @@
                                 const speechMsg = parseAndExecuteVoiceCommand(cleaned);
                                 if (speechMsg) {
                                     speakCompletionAndStop(speechMsg, rec);
+                                } else if (isTtsSpeaking()) {
+                                    // v4.6: 용량 숫자가 없어 "몇 g/ml인지" 다시 물어보는 중
+                                    //       -> 듣기 창을 닫지 않고 조금 더 열어 둠
+                                    rearmAwakeCommandWindow();
                                 } else {
                                     // 쿨다운/중복/미인식 -> 이번 듣기 세션 정리
                                     resetSpeechSessionAfterCommand(rec, isStandbyMode);
+                                    if (isStandbyMode) restartListening();   // v4.6: 호출대기는 계속 유지
                                 }
                             } else if (isInterimCommittable(cleaned)) {
                                 scheduleInterimCommit(cleaned, rec);
@@ -2777,6 +2839,20 @@
             isAwakeForCommand = false;
             clearTimeout(awakeTimeout);
             updateVoiceVisualState();
+        }
+
+        // v4.6: "몇 g/ml인지 말씀해 주세요" 를 읽어 주는 동안 듣기 창이 닫히지 않도록 연장
+        //       (삐 소리·진동 없이 시간만 다시 잡음)
+        function rearmAwakeCommandWindow(ms) {
+            isAwakeForCommand = true;
+            clearTimeout(awakeTimeout);
+            updateVoiceVisualState();
+            awakeTimeout = setTimeout(() => {
+                deactivateAwakeCommandWindow();
+                if (!isStandbyMode && recognition) {
+                    try { recognition.stop(); } catch (e) {}
+                }
+            }, ms || 6000);
         }
 
         function toggleBixbyStandby() {
@@ -2865,13 +2941,26 @@
                 '이백오십': '250', '이백사십': '240', '이백삼십': '230', '이백이십': '220', '이백십': '210', '이백': '200',
                 '백구십': '190', '백팔십': '180', '백칠십': '170', '백육십': '160', '백오십': '150',
                 '백사십': '140', '백삼십': '130', '백이십': '120', '백십': '110', '백': '100',
-                '구십': '90', '팔십': '80', '칠십': '70', '육십': '60', '오십': '50', '사십': '40', '삼십': '30', '이십': '20'
+                '구십': '90', '팔십': '80', '칠십': '70', '육십': '60', '오십': '50', '사십': '40', '삼십': '30', '이십': '20',
+                // v4.6: 고유어 수사 십 단위도 함께 정규화 ("이유식 예순그램" -> "이유식 60그램")
+                '아흔': '90', '여든': '80', '일흔': '70', '예순': '60', '쉰': '50', '마흔': '40', '서른': '30', '스물': '20'
             };
             let result = str;
             for (const [kor, num] of Object.entries(map)) {
                 result = result.replace(new RegExp(kor, 'g'), num);
             }
             return result;
+        }
+
+        // v4.6: 용량 숫자가 빠진 음성 명령은 기본값(80g/140ml)으로 절대 기록하지 않고 다시 물어봄
+        //       (원터치 UI 버튼은 화면에 보이는 양을 그대로 쓰므로 이 규칙과 무관)
+        function askForQuantity(toastMsg, spokenMsg) {
+            showToast(toastMsg, 'warn');
+            const el = document.getElementById('voice-transcript-text');
+            if (el) {
+                el.innerHTML = `⚠️ <span class="text-amber-600 dark:text-amber-400 font-extrabold">${toastMsg}</span>`;
+            }
+            speakFeedback(spokenMsg);
         }
 
         function parseAndExecuteVoiceCommand(rawText) {
@@ -2917,10 +3006,15 @@
             // 🥣 이유식 (수유보다 먼저 검사: "이유식 먹었어"의 '먹었'과 겹치지 않도록)
             if (/(이유식|이유\s*식|미음|진밥|죽|밥|퓨레)/.test(normalized)) {
                 const gMatch = normalized.match(/(\d+)\s*(g|그램|그람|그릇)?/i);
-                let amount = solidAmount;
+                // v4.6: 숫자가 없으면 기본값(80g)으로 기록하지 않고 다시 물어봄
+                let amount = 0;
                 if (gMatch) {
                     const v = parseInt(gMatch[1], 10);
                     if (v > 0 && v <= 500) amount = v;
+                }
+                if (!amount) {
+                    askForQuantity('이유식 몇 g인지 숫자를 함께 말씀해 주세요! 예: "이유식 60g"', '몇 그램인지 다시 말씀해 주세요.');
+                    return null;
                 }
                 let stage = '';
                 if (/미음/.test(normalized)) stage = '미음';
@@ -2951,8 +3045,14 @@
                 } else {
                     const stage = getStageByDays(calculateDDay());
                     const isBreast = /모유|직수/.test(normalized);
-                    exec(() => addRecord('feed', { amount: stage.recSingleMl, unit: 'ml', method: isBreast ? `${sourceLabel}(모유)` : `${sourceLabel}(권장량)` }));
-                    return isBreast ? `모유 수유 체크했습니다` : `수유 ${stage.recSingleMl}밀리리터 체크했습니다`;
+                    // v4.6: 모유·직수(분 단위 직접 입력)는 그대로 두고,
+                    //       분유·수유에 숫자가 없으면 권장량(140ml)으로 기록하지 않고 다시 물어봄
+                    if (!isBreast) {
+                        askForQuantity('수유 몇 ml인지 숫자를 함께 말씀해 주세요! 예: "수유 200"', '몇 밀리리터인지 다시 말씀해 주세요.');
+                        return null;
+                    }
+                    exec(() => addRecord('feed', { amount: stage.recSingleMl, unit: 'ml', method: `${sourceLabel}(모유)` }));
+                    return `모유 수유 체크했습니다`;
                 }
             }
 
