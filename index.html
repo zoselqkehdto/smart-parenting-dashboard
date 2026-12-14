@@ -738,6 +738,27 @@
                     <option value="seoul">서울특별시</option>
                     <option value="gyeonggi">경기도</option>
                     <option value="incheon">인천광역시</option>
+                    <option value="busan">부산광역시</option>
+                    <option value="daegu">대구광역시</option>
+                    <option value="daejeon">대전광역시</option>
+                    <option value="gwangju">광주광역시</option>
+                    <option value="ulsan">울산광역시</option>
+                    <option value="sejong">세종특별자치시</option>
+                    <option value="chungbuk">충청북도</option>
+                    <option value="chungnam">충청남도</option>
+                    <option value="jeonbuk">전북특별자치도</option>
+                    <option value="jeonnam">전라남도</option>
+                    <option value="gyeongbuk">경상북도</option>
+                    <option value="gyeongnam">경상남도</option>
+                    <option value="jeju">제주특별자치도</option>
+                </select>
+                <button onclick="saveSelectedRegion()" class="w-full py-3 rounded-2xl bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 font-black text-sm transition">
+                    선택한 지역으로 적용하기
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- 모달 3: 갤럭시 빅스비 & 아이폰 Siri 단축어 연동 가이드 -->
     <div id="bixby-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
         <div class="bg-white dark:bg-night-card rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-slate-200 dark:border-night-border max-h-[85dvh] overflow-y-auto">
@@ -1156,6 +1177,50 @@
             cinemaFullscreen: false,
             ttsEnabled: true
         };
+
+        // 현재 적용된 지역(날씨·지역 지원정보 기준) — 기본값: 강원 횡성군
+        let locationState = {
+            regionKey: 'gangwon_hoengseong',
+            customLabel: '강원특별자치도 횡성군',
+            shortLabel: '강원 횡성군',
+            lat: 37.4918,
+            lon: 127.9849,
+            isGpsDetected: false
+        };
+
+        // 기록 · 타이머 · 필터 상태
+        let records = [];
+        let activeSleepStart = null;
+        let quickFeedAmount = 140;
+        let currentFilter = 'all';
+        let selectedStageId = null;
+
+        // 상시전원(Wake Lock) 상태
+        let wakeLockSentinel = null;
+        let isWakeLockDesired = false;
+        let iosWakeLockTimer = null;
+        let iosSilentAudioCtx = null;
+
+        // 접속 기기 자동 감지 (아이폰 / 갤럭시 · 안드로이드 / PC)
+        const DEVICE_INFO = (() => {
+            const ua = navigator.userAgent || '';
+            const platform = navigator.platform || '';
+            const isIOS = /iPhone|iPad|iPod/i.test(ua)
+                || (platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+            const isAndroid = /Android/i.test(ua);
+            let label = '💻 PC 브라우저';
+            if (isIOS) label = '🍎 아이폰 (iOS)';
+            else if (isAndroid) label = '📱 갤럭시 (Android)';
+            return { isIOS, isAndroid, label };
+        })();
+
+        function safeStorageGet(key) {
+            try {
+                return window.localStorage ? localStorage.getItem(key) : null;
+            } catch (e) {
+                return null;
+            }
+        }
 
         // ==========================================
         // 5. 상시전원, 글자크기 3단계 확대, 꽉찬화면, 야간모드, 가로/세로 전환
@@ -1599,18 +1664,47 @@
         }
 
         // ==========================================
-        // 5. 상시전원, 글자크기 확대, 야간모드, 가로/세로 전환
+        // 5. 상시전원, 야간모드(디밍), 가로/세로 전환
         // ==========================================
-        function toggleFontSize() {
-            settings.extraLargeText = !settings.extraLargeText;
+        function updateWakeLockUI(active) {
+            const btn = document.getElementById('wakelock-btn');
+            const badge = document.getElementById('wakelock-status');
+            if (!btn || !badge) return;
+            if (active) {
+                btn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-emerald-500/20 border-emerald-500 text-emerald-800 dark:text-emerald-300 shrink-0';
+                badge.textContent = 'ON';
+                badge.className = 'text-[0.65rem] px-1 py-0.5 rounded bg-emerald-600 text-white font-black';
+            } else {
+                btn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-slate-100 dark:bg-night-elevated border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 shrink-0';
+                badge.textContent = 'OFF';
+                badge.className = 'text-[0.65rem] px-1 py-0.5 rounded bg-slate-300 dark:bg-slate-700 font-black';
+            }
+        }
+
+        function toggleNightMode() {
+            settings.nightMode = !settings.nightMode;
             saveState();
             applyThemeAndDisplay();
             showToast(
-                settings.extraLargeText
-                    ? '🔍 특대 글씨 모드 ON — 멀리서도 크게 보여요!'
-                    : '기본 큰 글씨 모드로 전환되었습니다.',
-                'info'
+                settings.nightMode
+                    ? '🌙 수면 어두운 모드 ON — 눈부심을 줄였어요.'
+                    : '☀️ 밝은 모드로 전환되었습니다.',
+                settings.nightMode ? 'sleep' : 'info'
             );
+        }
+
+        function adjustScreenDimmer(val) {
+            settings.brightness = Math.max(20, Math.min(100, Number(val) || 75));
+            const slider = document.getElementById('brightness-slider');
+            const valueEl = document.getElementById('brightness-value');
+            const overlay = document.getElementById('night-dimmer-overlay');
+            if (slider && Number(slider.value) !== settings.brightness) slider.value = settings.brightness;
+            if (valueEl) valueEl.textContent = `${settings.brightness}%`;
+            if (overlay) {
+                const opacity = settings.nightMode ? ((100 - settings.brightness) / 100) * 0.85 : 0;
+                overlay.style.opacity = opacity.toFixed(2);
+            }
+            saveState();
         }
 
         async function toggleWakeLock() {
@@ -1688,6 +1782,119 @@
                 navigator.wakeLock.request('screen').then(s => { wakeLockSentinel = s; }).catch(() => {});
             }
         });
+        // ==========================================
+        // 6. D+ 계산 및 시기별 가이드 렌더링
+        // ==========================================
+        function calculateDDay() {
+            const birth = new Date(profile.birthDate + 'T00:00:00');
+            if (isNaN(birth.getTime())) return 45;
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            return Math.max(0, Math.floor((today - birth) / (1000 * 60 * 60 * 24)));
+        }
+
+        function getStageByDays(days) {
+            return GROWTH_STAGES.find(s => days >= s.minDays && days <= s.maxDays) || GROWTH_STAGES[GROWTH_STAGES.length - 1];
+        }
+
+        function updateProfileAndGuideUI() {
+            const dDays = calculateDDay();
+            const months = Math.floor(dDays / 30);
+            const currentStage = getStageByDays(dDays);
+            const order = Number(profile.birthOrder || 1);
+            const orderLabel = order === 1 ? '첫째' : (order === 2 ? '둘째' : '셋째 이상');
+
+            document.getElementById('baby-name-display').textContent = profile.name || '우리 아기';
+            document.getElementById('d-day-badge').textContent = `D+${dDays}`;
+            document.getElementById('month-badge').textContent = months === 0 ? '신생아' : `생후 ${months}개월`;
+            document.getElementById('baby-birth-display').textContent = `${profile.birthDate.replace(/-/g, '.')} 출생 · ${orderLabel}`;
+
+            const dailyMatch = String(currentStage.dailyFeed || '').match(/~\s*(\d+)/);
+            const targetDaily = dailyMatch ? parseInt(dailyMatch[1], 10) : currentStage.recSingleMl * 6;
+            document.getElementById('target-feed-ml').textContent = targetDaily;
+            document.getElementById('target-sleep-hours').textContent = currentStage.sleepHours;
+            document.getElementById('quick-rec-ml').textContent = currentStage.recSingleMl;
+
+            if (!window._userAdjustedQuickFeed) {
+                quickFeedAmount = currentStage.recSingleMl;
+                document.getElementById('quick-feed-amount').textContent = quickFeedAmount;
+            }
+
+            const stageToRender = selectedStageId
+                ? (GROWTH_STAGES.find(s => s.id === selectedStageId) || currentStage)
+                : currentStage;
+
+            renderGrowthGuide(stageToRender, currentStage.id);
+        }
+
+        function renderGrowthGuide(stage, currentStageId) {
+            document.getElementById('guide-stage-badge').textContent = stage.badge;
+            document.getElementById('guide-title').textContent = stage.title;
+            document.getElementById('guide-single-feed').textContent = stage.singleFeed;
+            document.getElementById('guide-daily-feed').textContent = stage.dailyFeed;
+            document.getElementById('guide-sleep-rec').textContent = stage.sleepHours;
+            document.getElementById('guide-care-tip').textContent = stage.careTip;
+
+            // 👶 이 시기 주요 발달 및 행동
+            document.getElementById('guide-behaviors').innerHTML = stage.behaviors.map(item => `
+                <li class="flex items-start gap-2 bg-slate-100 dark:bg-night-elevated px-3 py-2 rounded-xl border border-slate-200 dark:border-night-border">
+                    <span class="text-amber-600 font-black">•</span>
+                    <span class="leading-snug">${item}</span>
+                </li>
+            `).join('');
+
+            // 다른 시기 미리보기 탭
+            document.getElementById('stage-selector-pills').innerHTML = GROWTH_STAGES.map(s => {
+                const isSelected = s.id === stage.id;
+                const isCurrent = s.id === currentStageId;
+                const shortName = s.badge.split(' ')[0];
+                return `
+                    <button onclick="selectPreviewStage('${s.id}')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                        isSelected
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-slate-100 dark:bg-night-elevated text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-night-border'
+                    }">
+                        ${shortName} ${isCurrent ? '★' : ''}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectPreviewStage(stageId) {
+            selectedStageId = stageId;
+            updateProfileAndGuideUI();
+        }
+
+        function resetGuideToCurrent() {
+            selectedStageId = null;
+            updateProfileAndGuideUI();
+        }
+
+        // ==========================================
+        // 7. 기록 추가 / 수면 타이머 / 수정 / 삭제
+        // ==========================================
+        function addRecord(type, data) {
+            data = data || {};
+            const now = new Date();
+            const record = {
+                id: 'rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                type,
+                timestamp: now.toISOString(),
+                dateStr: formatDateInput(now),
+                ...data
+            };
+
+            records.unshift(record);
+            records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            saveState();
+
+            // 기록한 날짜가 타임라인 날짜와 다르면 그 날짜로 맞춰 바로 보이게 함
+            const datePicker = document.getElementById('log-date-picker');
+            if (datePicker && datePicker.value !== record.dateStr) {
+                datePicker.value = record.dateStr;
+            }
+            renderDashboard();
+
             try { if (navigator.vibrate) navigator.vibrate([40, 30, 40]); } catch (e) {}
 
             if (type === 'feed') {
@@ -1702,6 +1909,7 @@
                 showToast(`🌙 수면 ${data.durationMin}분 기록 완료!`, 'sleep');
                 speakFeedback(`수면 ${data.durationMin}분 기록했습니다.`);
             }
+            return record;
         }
 
         function startSleep() {
@@ -1716,6 +1924,173 @@
             try { if (navigator.vibrate) navigator.vibrate(50); } catch (e) {}
             showToast('🌙 수면 타이머 시작! 아기가 잘 자길 바라요.', 'sleep');
             speakFeedback('수면 타이머를 시작했습니다.');
+        }
+
+        function endSleep() {
+            const endTime = new Date();
+            if (!activeSleepStart) {
+                showToast('수면 중인 기록이 없어요. [지금 잠들었어요]를 먼저 눌러주세요 💤', 'warn');
+                speakFeedback('수면 중인 기록이 없습니다.');
+                return;
+            }
+            const startTime = new Date(activeSleepStart);
+            const diffMin = Math.max(1, Math.round((endTime - startTime) / 60000));
+            activeSleepStart = null;
+            saveState();
+            updateSleepUI();
+            addRecord('sleep', { durationMin: diffMin, note: '수면 완료', method: '잠 타이머' });
+        }
+
+        function toggleSleep() {
+            if (activeSleepStart) endSleep();
+            else startSleep();
+        }
+
+        function setQuickFeed(ml) {
+            window._userAdjustedQuickFeed = true;
+            quickFeedAmount = Math.max(10, Math.min(400, Number(ml) || 0));
+            const el = document.getElementById('quick-feed-amount');
+            if (el) el.textContent = quickFeedAmount;
+        }
+
+        function adjustQuickFeed(delta) {
+            window._userAdjustedQuickFeed = true;
+            quickFeedAmount = Math.max(10, Math.min(400, quickFeedAmount + Number(delta || 0)));
+            const el = document.getElementById('quick-feed-amount');
+            if (el) el.textContent = quickFeedAmount;
+        }
+
+        function deleteRecord(id) {
+            records = records.filter(r => r.id !== id);
+            saveState();
+            renderDashboard();
+            showToast('기록이 삭제되었습니다.', 'info');
+        }
+
+        function openEditModal(id) {
+            const rec = records.find(r => r.id === id);
+            if (!rec) return;
+            document.getElementById('edit-record-id').value = rec.id;
+            const d = new Date(rec.timestamp);
+            document.getElementById('edit-record-time').value =
+                `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+            const amountGroup = document.getElementById('edit-amount-group');
+            const amountInput = document.getElementById('edit-record-amount');
+            if (rec.type === 'feed') {
+                amountGroup.classList.remove('hidden');
+                amountInput.value = rec.amount;
+            } else if (rec.type === 'sleep') {
+                amountGroup.classList.remove('hidden');
+                amountInput.value = rec.durationMin;
+            } else {
+                amountGroup.classList.add('hidden');
+            }
+            openModal('edit-modal');
+        }
+
+        function saveEditedRecord() {
+            const id = document.getElementById('edit-record-id').value;
+            const timeVal = document.getElementById('edit-record-time').value;
+            const amountVal = parseInt(document.getElementById('edit-record-amount').value, 10);
+            const rec = records.find(r => r.id === id);
+            if (!rec) return;
+
+            if (timeVal) {
+                const parts = timeVal.split(':').map(Number);
+                const d = new Date(rec.timestamp);
+                d.setHours(parts[0] || 0, parts[1] || 0, 0, 0);
+                rec.timestamp = d.toISOString();
+                rec.dateStr = formatDateInput(d);
+            }
+            if (rec.type === 'feed' && !isNaN(amountVal) && amountVal > 0) rec.amount = amountVal;
+            if (rec.type === 'sleep' && !isNaN(amountVal) && amountVal > 0) rec.durationMin = amountVal;
+
+            records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            saveState();
+            closeModal('edit-modal');
+            renderDashboard();
+            showToast('기록이 수정되었습니다.', 'info');
+        }
+
+        // 음성 안내(TTS) · 오디오 잠금 해제
+        let sharedAudioCtx = null;
+        function unlockCrossPlatformAudio() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+                if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+            } catch (e) {}
+        }
+
+        function speakFeedback(text) {
+            if (!settings.ttsEnabled || !text) return;
+            try {
+                if (!('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.lang = 'ko-KR';
+                utter.rate = 1.02;
+                utter.pitch = 1.05;
+                window.speechSynthesis.speak(utter);
+            } catch (e) {}
+        }
+
+        function toggleTtsFeedback() {
+            settings.ttsEnabled = !settings.ttsEnabled;
+            saveState();
+            updateTtsButtonUI();
+            if (settings.ttsEnabled) speakFeedback('음성 안내를 켰습니다.');
+            else {
+                try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+            }
+            showToast(
+                settings.ttsEnabled ? '🔊 기록하면 음성으로 읽어드려요.' : '🔇 기록 완료 음성 안내를 껐습니다.',
+                'info'
+            );
+        }
+
+        // ==========================================
+        // 9. 대시보드 UI 렌더링 (오늘 요약 · 타임라인)
+        // ==========================================
+        function renderDashboard() {
+            const picker = document.getElementById('log-date-picker');
+            const selectedDate = (picker && picker.value) || formatDateInput(new Date());
+            const dayRecords = records.filter(r => r.dateStr === selectedDate);
+
+            // 🍼 수유 요약
+            const feedRecords = dayRecords.filter(r => r.type === 'feed');
+            const totalMl = feedRecords.reduce((sum, r) => sum + (r.unit === 'min' ? 0 : Number(r.amount || 0)), 0);
+            const targetMl = Number(document.getElementById('target-feed-ml').textContent) || 840;
+            const progressPct = Math.min(100, Math.round((totalMl / targetMl) * 100));
+
+            document.getElementById('total-feed-ml').textContent = totalMl;
+            document.getElementById('feed-count-badge').textContent = `${feedRecords.length}회`;
+            document.getElementById('feed-progress-bar').style.width = `${progressPct}%`;
+
+            // 🧷 기저귀 요약
+            const diaperRecords = dayRecords.filter(r => r.type === 'diaper');
+            let peeCount = 0, poopCount = 0;
+            diaperRecords.forEach(r => {
+                if (r.subtype === '소변') peeCount++;
+                else if (r.subtype === '대변') poopCount++;
+                else if (r.subtype === '대소변') { peeCount++; poopCount++; }
+            });
+            document.getElementById('diaper-total-badge').textContent = `${diaperRecords.length}회`;
+            document.getElementById('pee-count').textContent = peeCount;
+            document.getElementById('poop-count').textContent = poopCount;
+
+            // 🌙 수면 요약
+            const sleepRecords = dayRecords.filter(r => r.type === 'sleep');
+            const totalSleepMin = sleepRecords.reduce((sum, r) => sum + Number(r.durationMin || 0), 0);
+            document.getElementById('total-sleep-time').textContent =
+                `${Math.floor(totalSleepMin / 60)}시간 ${totalSleepMin % 60}분`;
+            document.getElementById('sleep-count-display').textContent = `${sleepRecords.length}회`;
+
+            renderTimeline(dayRecords);
+            updateElapsedTimers();
+            updateSleepUI();
         }
 
         function renderTimeline(dayRecords) {
@@ -2066,6 +2441,20 @@
             }
         }
 
+        function normalizeKoreanNumbers(str) {
+            const map = {
+                '이백오십': '250', '이백사십': '240', '이백삼십': '230', '이백이십': '220', '이백십': '210', '이백': '200',
+                '백구십': '190', '백팔십': '180', '백칠십': '170', '백육십': '160', '백오십': '150',
+                '백사십': '140', '백삼십': '130', '백이십': '120', '백십': '110', '백': '100',
+                '구십': '90', '팔십': '80', '칠십': '70', '육십': '60', '오십': '50', '사십': '40', '삼십': '30', '이십': '20'
+            };
+            let result = str;
+            for (const [kor, num] of Object.entries(map)) {
+                result = result.replace(new RegExp(kor, 'g'), num);
+            }
+            return result;
+        }
+
         function parseAndExecuteVoiceCommand(rawText) {
             if (!rawText || !rawText.trim()) return false;
 
@@ -2152,6 +2541,15 @@
                 }
             } catch (e) {}
         }
+        function openModal(id) {
+            if (id === 'profile-modal') {
+                document.getElementById('input-baby-name').value = profile.name || '';
+                document.getElementById('input-baby-birth').value = profile.birthDate || '';
+                document.getElementById('input-birth-order').value = String(profile.birthOrder || 1);
+            }
+            if (id === 'location-modal') {
+                document.getElementById('select-region-preset').value = locationState.regionKey || 'gangwon_hoengseong';
+            }
             if (id === 'bixby-modal') {
                 const baseUrl = window.location.href.split('?')[0];
                 document.getElementById('bixby-sample-url').textContent = `${baseUrl}?voice=수유 200ml 체크해줘`;
