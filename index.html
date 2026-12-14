@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     스마트 육아 음성 대시보드 v4.6 (merged)
+     스마트 육아 음성 대시보드 v4.7 (merged)
      base : smart-parenting-dashboard-v4.3-merged.html (기능 전부 유지)
      voice: mini-apps/smart-parenting-dashboard/index.html 의 음성 개선 모듈 병합
             - 중복 기록 방지: 1.5초 쿨다운 + 동일 문장 5초 디바운스 + resultIndex 추적
@@ -17,6 +17,11 @@
                     + 이유식·수유 용량 오인식 수정("이유식 60g" -> 80g): 중간 결과(interim)는
                       숫자가 있을 때만 즉시 확정, 예순/일흔/여든/아흔/쉰/마흔/서른/스물 등
                       고유어 수사 정규화 추가
+            - v4.7: 음성 연속 등록 수정 — [호출대기] + 음성안내 OFF 에서는 첫 명령이 끝나도
+                    마이크를 끊지 않아 다음 명령을 바로 이어서 등록
+                    (갤럭시 Chrome 은 abort() 후 onend 가 오지 않아 "음성 대기중"인 채 먹통이 되던 문제)
+                    + aborted 인스턴스는 버리고 새로 생성, 버튼 중복 start()(InvalidStateError) 방지,
+                      쿨다운 해제·오류(aborted/network/audio-capture) 시 자동 복구
      ============================================================ -->
 <html lang="ko">
 <head>
@@ -31,7 +36,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
     <link rel="manifest" href="manifest.json">
-    <title>스마트 육아 음성 대시보드 v4.6 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v4.7 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -2430,6 +2435,8 @@
         //          + 수면 종료/길이 인식("낮잠 끝났어", "낮잠 1시간 잤어")
         //    v4.6: 명령 1건 처리 후 => 사용자가 켜 둔 [호출대기] 유지(TTS 동안만 마이크 닫음)
         //          + 이유식·수유 용량 오인식 수정("이유식 60g" -> 80g)
+        //    v4.7: 음성 연속 등록 수정 — [호출대기]+TTS OFF 에서는 명령 후에도 마이크 세션을 유지하고,
+        //          aborted 인스턴스는 재사용하지 않음(갤럭시 Chrome 먹통 대응) + 자동 복구
         // ==========================================
         let recognition = null;
         let isStandbyMode = false;
@@ -2437,6 +2444,9 @@
         let awakeTimeout = null;
         let restartTimer = null;
         let isRecActive = false;
+        // v4.7: 마이크 세션 마지막 활동 시각(먹통 세션 자동 복구) / 연속 오류 복구 횟수
+        let lastRecActivityAt = 0;
+        let recErrorRecoveryCount = 0;
 
         // 중복 기록 방지 상태 (v4.3: 쿨다운 3초 -> 1.5초, 동일 문장 5초 디바운스는 유지)
         const VOICE_COOLDOWN_MS = 1500;
@@ -2444,6 +2454,10 @@
         // v4.3: 최종 확정(isFinal)을 기다리지 않고, 마지막 인식 후 450ms 무음이면 즉시 확정
         const INTERIM_COMMIT_MS = 450;
         let interimCommitTimer = null;
+        // v4.7: 중간 결과(interim)로 이미 실행한 발화의 resultIndex
+        //       -> 마이크를 유지하는 동안 늦게 도착하는 같은 발화의 isFinal·interim 이 중복 기록되지 않도록
+        let pendingInterimIndex = -1;
+        let committedInterimIndex = -1;
         let isVoiceExecutionLocked = false;
         let lastVoiceExecutionTime = 0;
         let lastExecutedTranscript = '';
@@ -2501,10 +2515,14 @@
             return true;
         }
 
-        function scheduleInterimCommit(candidateText, recInstance) {
+        function scheduleInterimCommit(candidateText, recInstance, resultIndex) {
             clearInterimCommit();
             const candidate = (candidateText || '').trim();
             if (!candidate) return;
+            const idx = (typeof resultIndex === 'number') ? resultIndex : -1;
+            // v4.7: 같은 발화를 이미 중간 결과로 실행했으면 다시 예약하지 않음 (뒤늦은 interim 중복 방지)
+            if (idx >= 0 && idx === committedInterimIndex) return;
+            pendingInterimIndex = idx;
             interimCommitTimer = setTimeout(() => {
                 interimCommitTimer = null;
                 // 그 사이 최종 결과가 실행됐거나 TTS 재생 중·듣기 세션이 끝났으면 아무 것도 하지 않음
@@ -2512,6 +2530,8 @@
                 if (!(isStandbyMode || isAwakeForCommand)) return;
                 const speechMsg = parseAndExecuteVoiceCommand(candidate);
                 if (speechMsg) {
+                    // 이 발화는 실행 완료 -> 뒤늦게 오는 isFinal/잔여 interim 은 무시
+                    committedInterimIndex = pendingInterimIndex;
                     // isFinal이 뒤늦게 도착해도 isVoiceExecutionLocked + lastExecutedTranscript(5초)로 중복 차단
                     speakCompletionAndStop(speechMsg, recInstance || recognition);
                 }
@@ -2540,24 +2560,72 @@
             } catch (e) {}
         }
 
-        function resetSpeechSessionAfterCommand(recInstance, keepStandby) {
+        // v4.7: 갤럭시 크롬은 abort() 뒤에 onend 가 오지 않거나, abort 된 SpeechRecognition 인스턴스가
+        //       먹통이 되어 다음 start() 가 결과를 전혀 전달하지 않는 경우가 있다.
+        //       -> abort 할 인스턴스는 핸들러를 먼저 떼어내고 버린다(다음 restartListening 이 새로 만든다)
+        function discardRecognitionInstance(rec) {
+            if (!rec) return;
+            const wasCurrent = (recognition === rec);
+            try {
+                rec.onstart = null;
+                rec.onresult = null;
+                rec.onerror = null;
+                rec.onend = null;
+            } catch (e) {}
+            try {
+                rec.abort();
+            } catch (e) {
+                try { rec.stop(); } catch (err) {}
+            }
+            if (wasCurrent) {
+                isRecActive = false;
+                lastRecActivityAt = 0;
+                committedInterimIndex = -1;
+                pendingInterimIndex = -1;
+                clearInterimCommit();
+                recognition = null;
+            }
+        }
+
+        function resetSpeechSessionAfterCommand(recInstance, keepStandby, willSpeakTts) {
             // 1회 명령 처리가 끝났으니 듣기(isAwakeForCommand)는 즉시 OFF,
             // 호출 대기(isStandbyMode)는 옵션대로 유지 (v4.6: 사용자가 켜 둔 호출대기는 유지)
             isAwakeForCommand = false;
             clearTimeout(awakeTimeout);
             clearTimeout(restartTimer);
             clearInterimCommit();
-            processedResultIndices.clear();
             if (!keepStandby) isStandbyMode = false;
 
-            if (recInstance) {
-                try {
-                    recInstance.abort();
-                } catch (e) {
-                    try { recInstance.stop(); } catch (err) {}
-                }
+            // v4.7: [호출대기] 유지 + 음성 안내(TTS) 꺼짐 -> 마이크를 끊지 않고 계속 듣는다.
+            //       (중복 기록은 1.5초 실행 잠금 + 동일 문장 5초 디바운스가 막는다)
+            //       마이크를 닫았다가 다시 여는 과정이 갤럭시 Chrome 에서 "음성 대기중" 먹통의 원인이었음
+            const canKeepMic = !!keepStandby && !willSpeakTts && !isTtsSpeaking();
+            if (canKeepMic) {
+                updateVoiceVisualState();
+                if (!isRecActive) restartListening();   // 세션이 이미 닫혔으면 다시 연다
+                return;
             }
+
+            processedResultIndices.clear();
+            discardRecognitionInstance(recInstance || recognition);
             updateVoiceVisualState();
+        }
+
+        // v4.7: 마이크 세션이 닫혀 있는데 사용자가 호출대기/듣기 상태로 기다리는 경우 다시 연다
+        //       (연속 오류로 무한 재시작하지 않도록 횟수 제한)
+        function scheduleMicRecovery(delayMs) {
+            if (!(isStandbyMode || isAwakeForCommand)) {
+                updateVoiceVisualState();
+                return;
+            }
+            if (recErrorRecoveryCount >= 6) {
+                recErrorRecoveryCount = 0;
+                updateVoiceVisualState();
+                return;
+            }
+            recErrorRecoveryCount += 1;
+            clearTimeout(restartTimer);
+            restartTimer = setTimeout(restartListening, (typeof delayMs === 'number') ? delayMs : 500);
         }
 
         // 마이크 세션 재시작 재시도 횟수 (무한 루프 방지용 상한)
@@ -2586,10 +2654,15 @@
                 return;
             }
             processedResultIndices.clear();
+            committedInterimIndex = -1;   // v4.7: 새 세션은 resultIndex 가 다시 0 부터 시작
+            pendingInterimIndex = -1;
             try {
                 recognition.start();
                 recRestartRetry = 0;
+                lastRecActivityAt = Date.now();
             } catch (e) {
+                // v4.7: 이미 start() 된/먹통 인스턴스(InvalidStateError)는 버리고 새로 만든다
+                discardRecognitionInstance(recognition);
                 restartTimer = setTimeout(restartListening, 700);
             }
         }
@@ -2603,16 +2676,19 @@
         function speakCompletionAndStop(spokenMessage, recInstance) {
             // 0. 이 명령을 시작할 당시의 호출대기 상태를 기억 (v4.6: 완료 후 이 상태로 되돌림)
             const keepStandby = isStandbyMode;
+            // v4.7: 이번에 TTS 를 실제로 읽을지 미리 판단 (안 읽으면 마이크를 닫을 필요가 없음)
+            const willSpeakTts = !!(settings.ttsEnabled && spokenMessage && ('speechSynthesis' in window));
 
             // 1. 대기 중인 450ms 중간 확정 타이머 취소
             clearInterimCommit();
 
             // 2. TTS 재생 전에 듣기창과 마이크를 먼저 닫음 -> TTS 자기 목소리 재인식 100% 차단
             //    (호출대기 플래그는 keepStandby 로 복원할 예정)
+            //    v4.7: 호출대기 유지 + TTS 꺼짐이면 마이크를 닫지 않는다(다음 명령을 바로 이어 받기 위해)
             isAwakeForCommand = false;
             clearTimeout(awakeTimeout);
             clearTimeout(restartTimer);
-            resetSpeechSessionAfterCommand(recInstance || recognition, keepStandby);
+            resetSpeechSessionAfterCommand(recInstance || recognition, keepStandby, willSpeakTts);
 
             // 3. 화면에 확인 문구 표시
             const transcriptEl = document.getElementById('voice-transcript-text');
@@ -2646,7 +2722,7 @@
 
             // 5. 완료 안내 TTS 1회 재생 (끝나면 호출대기 복원)
             try {
-                if (settings.ttsEnabled && spokenMessage && ('speechSynthesis' in window)) {
+                if (willSpeakTts && spokenMessage && ('speechSynthesis' in window)) {
                     window.speechSynthesis.cancel();
                     const utter = new SpeechSynthesisUtterance(spokenMessage);
                     utter.lang = 'ko-KR';
@@ -2686,16 +2762,22 @@
 
                 rec.onstart = () => {
                     isRecActive = true;
+                    lastRecActivityAt = Date.now();   // v4.7: 살아 있는 세션 표시
+                    recErrorRecoveryCount = 0;
                     // TTS 재생 중이거나 실행 잠금 중이면 마이크를 즉시 닫음
                     if (isVoiceExecutionLocked || isTtsSpeaking()) {
                         try { rec.abort(); } catch (e) {}
                         return;
                     }
                     processedResultIndices.clear();
+                    committedInterimIndex = -1;   // v4.7: 새 세션 시작 -> resultIndex 다시 0 부타
+                    pendingInterimIndex = -1;
                     updateVoiceVisualState();
                 };
 
                 rec.onresult = (event) => {
+                    lastRecActivityAt = Date.now();   // v4.7: 결과가 오면 세션은 살아 있음
+                    recErrorRecoveryCount = 0;
                     // 쿨다운 잠금 중이거나 TTS가 말하는 중이면 들어오는 잔여 이벤트는 전부 무시
                     if (isVoiceExecutionLocked || isTtsSpeaking()) {
                         return;
@@ -2711,6 +2793,8 @@
 
                         if (result.isFinal === true) {
                             processedResultIndices.add(i);
+                            // v4.7: 이 발화는 이미 중간 결과로 실행됨 -> 뒤늦게 온 isFinal 로 또 기록하지 않음
+                            if (i === committedInterimIndex) continue;
                             finalStr += transcript;
                         } else {
                             interim += transcript;
@@ -2746,7 +2830,7 @@
                                 `<span class="text-rose-600 dark:text-rose-400">네, 말씀하세요!</span> 예: "200ml 수유했어", "응아 봤어"`;
                             // v4.3: 호출어 뒤에 명령을 붙여 말했고 isFinal이 아직 없으면 450ms 뒤 확정 실행
                             if (!finalStr && afterWake.length >= 2 && isInterimCommittable(afterWake)) {
-                                scheduleInterimCommit(afterWake, rec);
+                                scheduleInterimCommit(afterWake, rec, event.resultIndex);
                             }
                         } else if (finalStr && hasCommandKeyword(finalStr)) {
                             // 호출어 없이 바로 명령을 말한 경우: 최종 확정 시 1회 실행
@@ -2754,7 +2838,7 @@
                             if (speechMsg) speakCompletionAndStop(speechMsg, rec);
                         } else if (!finalStr && isInterimCommittable(liveText)) {
                             // v4.3: isFinal을 2~3초 기다리지 않고 450ms 무음이면 즉시 실행
-                            scheduleInterimCommit(liveText, rec);
+                            scheduleInterimCommit(liveText, rec, event.resultIndex);
                         }
                         return;
                     }
@@ -2780,19 +2864,36 @@
                                     if (isStandbyMode) restartListening();   // v4.6: 호출대기는 계속 유지
                                 }
                             } else if (isInterimCommittable(cleaned)) {
-                                scheduleInterimCommit(cleaned, rec);
+                                scheduleInterimCommit(cleaned, rec, event.resultIndex);
                             }
                         }
                     }
                 };
 
                 rec.onerror = (event) => {
-                    if (event.error === 'no-speech' || event.error === 'aborted') {
+                    const errName = event && event.error;
+                    if (errName === 'no-speech') {
                         return;
                     }
-                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                    // v4.7: abort() 는 onend 가 오지 않을 수 있음(갤럭시 Chrome)
+                    //       -> isRecActive 를 반드시 내리고, aborted 인스턴스는 버린 뒤 새 세션으로 복구
+                    if (errName === 'aborted') {
+                        discardRecognitionInstance(rec);
+                        updateVoiceVisualState();
+                        if (isStandbyMode || isAwakeForCommand) scheduleMicRecovery(300);
+                        return;
+                    }
+                    // v4.7: 네트워크 끊김·마이크 점유도 인스턴스를 버리고 잠시 뒤 다시 연다
+                    if (errName === 'network' || errName === 'audio-capture') {
+                        discardRecognitionInstance(rec);
+                        updateVoiceVisualState();
+                        if (isStandbyMode || isAwakeForCommand) scheduleMicRecovery(1000);
+                        return;
+                    }
+                    if (errName === 'not-allowed' || errName === 'service-not-allowed') {
                         isStandbyMode = false;
                         isAwakeForCommand = false;
+                        isRecActive = false;
                         updateVoiceVisualState();
                         document.getElementById('voice-transcript-text').innerHTML =
                             `⚠️ 마이크 권한이 필요해요. 브라우저 주소창 마이크 허용 또는 <strong>Siri 단축어 / 빅스비 루틴</strong>을 이용해주세요.`;
@@ -2801,6 +2902,7 @@
 
                 rec.onend = () => {
                     isRecActive = false;
+                    lastRecActivityAt = Date.now();   // v4.7: 닫힌 시점 기록
                     clearTimeout(restartTimer);
                     clearInterimCommit();
                     // 체크가 완료되어 정지했거나 실행 잠금 중이면 재시작하지 않음 (중복 기록 방지의 핵심)
@@ -2894,9 +2996,46 @@
             activateAwakeCommandWindow();
             document.getElementById('voice-transcript-text').innerHTML =
                 `<span class="text-rose-600 dark:text-rose-400">🎙️ 지금 말씀하세요!</span> 예: "200ml 수유했어", "기저귀 갈았어", "응아 봤어"`;
+
+            // v4.7: 이미 열려 있는 마이크에 start() 를 또 부르면 갤럭시 Chrome 은 InvalidStateError 를 던지고
+            //       복구 재시도만 반복하다 포기했음 -> 이미 듣고 있으면 시작하지 않는다
+            if (isRecActive) {
+                // 오래(20초 이상) 조용했던 세션은 죽어 있을 수 있으니 터치 시에는 새 세션으로 갈아끼운다
+                if (lastRecActivityAt && (Date.now() - lastRecActivityAt) > 20000) {
+                    discardRecognitionInstance(recognition);
+                    restartTimer = setTimeout(restartListening, 0);
+                } else {
+                    updateVoiceVisualState();
+                }
+                return;
+            }
+
             processedResultIndices.clear();
-            try { recognition.start(); } catch (e) { restartListening(); }
+            try {
+                recognition.start();
+                lastRecActivityAt = Date.now();
+            } catch (e) {
+                // v4.7: 먹통 인스턴스는 버리고 새로 만들어 다시 시도
+                discardRecognitionInstance(recognition);
+                restartTimer = setTimeout(restartListening, 300);
+            }
         }
+
+        // v4.7: "화면은 음성 대기중인데 마이크는 죽어 있는" 상태 자동 복구
+        //       갤럭시 Chrome 은 abort/세션 종료 뒤 onend·onerror 없이 조용히 죽는 경우가 있음
+        //       -> 30초 동안 아무 이벤트도 없으면 먹통으로 보고 새 인스턴스로 교체
+        let micWatchdogIdleMs = 30000;
+        function voiceMicWatchdog() {
+            if (!(isStandbyMode || isAwakeForCommand)) return;
+            if (isVoiceExecutionLocked || isTtsSpeaking()) return;
+            if (!isRecActive) return;                 // 닫혀 있으면 onend·쿨다운 해제 쪽에서 다시 연다
+            if (!lastRecActivityAt) { lastRecActivityAt = Date.now(); return; }
+            if ((Date.now() - lastRecActivityAt) < micWatchdogIdleMs) return;
+            discardRecognitionInstance(recognition);
+            updateVoiceVisualState();
+            restartListening();
+        }
+        setInterval(voiceMicWatchdog, 5000);
 
         function updateVoiceVisualState() {
             const panel = document.getElementById('voice-panel');
@@ -2988,7 +3127,13 @@
                 lastVoiceExecutionTime = Date.now();
                 lastExecutedTranscript = compactKey;
                 clearTimeout(voiceUnlockTimer);
-                voiceUnlockTimer = setTimeout(() => { isVoiceExecutionLocked = false; }, VOICE_COOLDOWN_MS);
+                voiceUnlockTimer = setTimeout(() => {
+                    isVoiceExecutionLocked = false;
+                    // v4.7: 쿨다운이 풀렸는데 마이크가 닫혀 있으면(갤럭시 abort·세션 종료 등) 다시 연다
+                    if ((isStandbyMode || isAwakeForCommand) && !isRecActive && !isTtsSpeaking()) {
+                        restartListening();
+                    }
+                }, VOICE_COOLDOWN_MS);
             };
 
             // 개별 addRecord/startSleep의 TTS는 잠시 끄고, 완료 안내는 speakCompletionAndStop에서 한 번만
