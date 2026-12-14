@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!-- ============================================================
+     스마트 육아 음성 대시보드 v4.2 (merged)
+     base : backups/smart-parenting-dashboard-live-v4.1-2026-12-14.html (기능 전부 유지)
+     voice: mini-apps/smart-parenting-dashboard/index.html 의 음성 개선 모듈 병합
+            - 중복 기록 방지: 3초 쿨다운 + 동일 문장 5초 디바운스 + resultIndex 추적
+            - speakCompletionAndStop: TTS 완료 안내 + 자기 목소리 재인식 차단
+            - 호출어(빅스비/시리) 대기 모드 유지
+     ============================================================ -->
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
@@ -7,7 +15,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>스마트 육아 음성 대시보드 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v4.2 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -406,19 +414,19 @@
                 <!-- 빠른 음성 명령 테스트 칩 -->
                 <div class="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
                     <span class="text-[0.7rem] font-extrabold text-slate-500 shrink-0">예시:</span>
-                    <button onclick="parseAndExecuteVoiceCommand('빅스비 지금 200ml 수유했어 체크해줘')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-extrabold transition">
+                    <button onclick="runVoiceChip('빅스비 지금 200ml 수유했어 체크해줘')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-extrabold transition">
                         "200ml 수유"
                     </button>
-                    <button onclick="parseAndExecuteVoiceCommand('이유식 80g 먹었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 text-orange-800 dark:text-orange-200 font-extrabold transition">
+                    <button onclick="runVoiceChip('이유식 80g 먹었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 text-orange-800 dark:text-orange-200 font-extrabold transition">
                         "이유식 80g"
                     </button>
-                    <button onclick="parseAndExecuteVoiceCommand('시리 지금 기저귀 갈았어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-extrabold transition">
+                    <button onclick="runVoiceChip('시리 지금 기저귀 갈았어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-extrabold transition">
                         "기저귀 갈았어"
                     </button>
-                    <button onclick="parseAndExecuteVoiceCommand('지금 대변 응아 봤어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 font-extrabold transition">
+                    <button onclick="runVoiceChip('지금 대변 응아 봤어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 font-extrabold transition">
                         "응아 봤어"
                     </button>
-                    <button onclick="parseAndExecuteVoiceCommand('지금 잠들었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 font-extrabold transition">
+                    <button onclick="runVoiceChip('지금 잠들었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 font-extrabold transition">
                         "잠들었어"
                     </button>
                 </div>
@@ -2173,6 +2181,8 @@
 
         function speakFeedback(text) {
             if (!settings.ttsEnabled || !text) return;
+            // 음성 명령 실행 중에는 완료 안내(speakCompletionAndStop)만 읽도록 개별 안내를 잠시 끔
+            if (suppressSpeechFeedback) return;
             try {
                 if (!('speechSynthesis' in window)) return;
                 window.speechSynthesis.cancel();
@@ -2382,12 +2392,39 @@
 
         // ==========================================
         // 8. 갤럭시 & 아이폰 공용 하이브리드 음성 인식 & 한국어 파싱
+        //    v4.2: 중복 인식 차단(3초 쿨다운 · 동일 문장 5초 디바운스 · resultIndex 추적)
+        //          + TTS 완료 안내(speakCompletionAndStop) & 자기 목소리 재인식 차단
         // ==========================================
         let recognition = null;
         let isStandbyMode = false;
         let isAwakeForCommand = false;
         let awakeTimeout = null;
         let restartTimer = null;
+        let isRecActive = false;
+
+        // 중복 기록 방지 상태
+        const VOICE_COOLDOWN_MS = 3000;
+        const VOICE_DUPLICATE_WINDOW_MS = 5000;
+        let isVoiceExecutionLocked = false;
+        let lastVoiceExecutionTime = 0;
+        let lastExecutedTranscript = '';
+        let processedResultIndices = new Set();
+        let voiceUnlockTimer = null;
+
+        // 음성 명령 실행 중에는 addRecord/startSleep의 개별 TTS를 잠시 끄고 완료 안내를 한 번만 읽음
+        let suppressSpeechFeedback = false;
+
+        function isTtsSpeaking() {
+            try {
+                return ('speechSynthesis' in window) && !!window.speechSynthesis.speaking;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function hasCommandKeyword(text) {
+            return /(이유식|이유\s*식|미음|진밥|죽|밥|퓨레|수유|분유|모유|젖|우유|맘마|기저귀|대변|응아|응가|소변|똥|잠들|일어났|낮잠|취침)/.test(text || '');
+        }
 
         function playBixbyChime() {
             unlockCrossPlatformAudio();
@@ -2410,6 +2447,97 @@
             } catch (e) {}
         }
 
+        function resetSpeechSessionAfterCommand(recInstance, keepStandby) {
+            // 1회 명령 처리가 끝났으니 듣기(isAwakeForCommand)는 즉시 OFF,
+            // 호출 대기(isStandbyMode)는 옵션대로 유지(기본: 끔)
+            isAwakeForCommand = false;
+            clearTimeout(awakeTimeout);
+            clearTimeout(restartTimer);
+            processedResultIndices.clear();
+            if (!keepStandby) isStandbyMode = false;
+
+            if (recInstance) {
+                try {
+                    recInstance.abort();
+                } catch (e) {
+                    try { recInstance.stop(); } catch (err) {}
+                }
+            }
+            updateVoiceVisualState();
+        }
+
+        function restartListening() {
+            clearTimeout(restartTimer);
+            if (!(isStandbyMode || isAwakeForCommand)) {
+                updateVoiceVisualState();
+                return;
+            }
+            if (!recognition) recognition = initSpeechRecognition();
+            if (!recognition) return;
+            // 쿨다운 잠금 중이거나 TTS가 말하는 중에는 절대 마이크를 다시 열지 않음 (자기 목소리 재인식 차단)
+            if (isVoiceExecutionLocked || isTtsSpeaking()) {
+                restartTimer = setTimeout(restartListening, 600);
+                return;
+            }
+            if (isRecActive) return;
+            processedResultIndices.clear();
+            try {
+                recognition.start();
+            } catch (e) {
+                restartTimer = setTimeout(restartListening, 700);
+            }
+        }
+
+        function speakCompletionAndStop(spokenMessage, recInstance) {
+            const keepStandby = isStandbyMode;
+
+            // 1. TTS 재생 전에 마이크와 재시작 루프를 먼저 완전히 정지 -> TTS 자기 목소리 재인식 100% 차단
+            resetSpeechSessionAfterCommand(recInstance || recognition, false);
+
+            // 2. 화면에 확인 문구 표시
+            const transcriptEl = document.getElementById('voice-transcript-text');
+            if (transcriptEl && spokenMessage) {
+                transcriptEl.innerHTML =
+                    `✅ <strong class="text-emerald-700 dark:text-emerald-300">"${spokenMessage}"</strong> <span class="text-xs font-extrabold text-slate-500">(음성인식 자동 종료됨)</span>`;
+            }
+
+            // 3. TTS가 끝난 뒤(음성 안내가 꺼져 있으면 즉시) 호출 대기 중이었다면 다시 듣기 시작
+            let resumed = false;
+            let ttsWatchdog = null;
+            const resumeOnce = () => {
+                if (resumed) return;
+                resumed = true;
+                clearTimeout(ttsWatchdog);
+                if (keepStandby) {
+                    isStandbyMode = true;
+                    updateVoiceVisualState();
+                    restartListening();
+                }
+            };
+
+            try {
+                if (settings.ttsEnabled && spokenMessage && ('speechSynthesis' in window)) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance(spokenMessage);
+                    utter.lang = 'ko-KR';
+                    utter.rate = 1.02;
+                    utter.pitch = 1.05;
+                    utter.onend = resumeOnce;
+                    utter.onerror = resumeOnce;
+                    window.speechSynthesis.speak(utter);
+                    // iOS Safari에서 onend가 오지 않는 경우에도 대기 모드가 멈추지 않도록 안전장치
+                    ttsWatchdog = setTimeout(() => {
+                        try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+                        resumeOnce();
+                    }, 6000);
+                } else {
+                    resumeOnce();
+                }
+            } catch (e) {
+                resumeOnce();
+            }
+        }
+
         function initSpeechRecognition() {
             try {
                 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2422,54 +2550,79 @@
                 rec.interimResults = true;
                 rec.maxAlternatives = 1;
 
-                rec.onstart = () => updateVoiceVisualState();
+                rec.onstart = () => {
+                    isRecActive = true;
+                    // TTS 재생 중이거나 실행 잠금 중이면 마이크를 즉시 닫음
+                    if (isVoiceExecutionLocked || isTtsSpeaking()) {
+                        try { rec.abort(); } catch (e) {}
+                        return;
+                    }
+                    processedResultIndices.clear();
+                    updateVoiceVisualState();
+                };
 
                 rec.onresult = (event) => {
+                    // 쿨다운 잠금 중이거나 TTS가 말하는 중이면 들어오는 잔여 이벤트는 전부 무시
+                    if (isVoiceExecutionLocked || isTtsSpeaking()) {
+                        return;
+                    }
+
                     let interim = '';
                     let finalStr = '';
 
                     for (let i = event.resultIndex; i < event.results.length; ++i) {
-                        const transcript = event.results[i][0].transcript;
-                        if (event.results[i].isFinal) finalStr += transcript;
-                        else interim += transcript;
+                        if (processedResultIndices.has(i)) continue;   // 이미 처리한 결과는 다시 실행하지 않음
+                        const result = event.results[i];
+                        const transcript = result[0].transcript;
+
+                        if (result.isFinal === true) {
+                            processedResultIndices.add(i);
+                            finalStr += transcript;
+                        } else {
+                            interim += transcript;
+                        }
                     }
 
                     const liveText = (finalStr || interim).trim();
                     if (!liveText) return;
 
-                    // 실시간 자막 크게 표시
+                    // 실시간 자막 표시 (중간 인식 결과로는 절대 기록하지 않음)
                     document.getElementById('voice-transcript-text').innerHTML =
                         `<span class="text-blue-600 dark:text-blue-300">🎙️ "${liveText}"</span>`;
 
                     const wakeWordRegex = /(빅스비|하이\s*빅스비|빅스비야|믹스비|픽스비|시리|시리야|헤이\s*시리)/;
 
-                    // 1) 상시 호출 대기 모드일 때
+                    // 1) 상시 호출 대기 모드: 호출어를 먼저 감지해 듣기 상태로 전환
                     if (isStandbyMode && !isAwakeForCommand) {
                         if (wakeWordRegex.test(liveText)) {
-                            activateAwakeCommandWindow();
                             const afterWake = liveText.replace(wakeWordRegex, '').trim();
-                            if (finalStr && afterWake.length >= 2) {
-                                const ok = parseAndExecuteVoiceCommand(afterWake);
-                                if (ok) deactivateAwakeCommandWindow();
+                            // "빅스비 지금 200ml 수유했어"처럼 붙여 말한 경우: 최종 확정(isFinal)일 때만 1회 실행
+                            if (finalStr && afterWake.length >= 1) {
+                                const speechMsg = parseAndExecuteVoiceCommand(afterWake);
+                                if (speechMsg) speakCompletionAndStop(speechMsg, rec);
                             } else {
+                                activateAwakeCommandWindow();
                                 document.getElementById('voice-transcript-text').innerHTML =
-                                    `<span class="text-rose-600 dark:text-rose-400">네, 듣고 있어요!</span> 예: "200ml 수유했어"`;
+                                    `<span class="text-rose-600 dark:text-rose-400">네, 말씀하세요!</span> 예: "200ml 수유했어", "응아 봤어"`;
                             }
-                        } else if (finalStr && /(이유식|미음|진밥|죽|밥|수유|분유|모유|기저귀|대변|응아|소변|잠들|일어났)/.test(liveText)) {
-                            // 호출어 없이 바로 명령을 말한 경우에도 똑똑하게 즉시 실행
-                            parseAndExecuteVoiceCommand(liveText);
+                        } else if (finalStr && hasCommandKeyword(finalStr)) {
+                            // 호출어 없이 바로 명령을 말한 경우에도 최종 확정일 때만 1회 실행
+                            const speechMsg = parseAndExecuteVoiceCommand(finalStr);
+                            if (speechMsg) speakCompletionAndStop(speechMsg, rec);
                         }
                         return;
                     }
 
-                    // 2) [말하기] 버튼 또는 호출어로 깨어난 상태일 때
-                    if (isAwakeForCommand) {
-                        const cleaned = liveText.replace(wakeWordRegex, '').trim();
-                        if (finalStr && cleaned.length > 0) {
-                            parseAndExecuteVoiceCommand(cleaned);
-                            deactivateAwakeCommandWindow();
-                            if (!isStandbyMode && recognition) {
-                                try { recognition.stop(); } catch (e) {}
+                    // 2) 호출어로 깨어난 듣기 상태: 최종 확정(isFinal) 기준 1회만 체크하고 완전 정지
+                    if (isAwakeForCommand && finalStr) {
+                        const cleaned = finalStr.replace(wakeWordRegex, '').trim();
+                        if (cleaned.length > 0) {
+                            const speechMsg = parseAndExecuteVoiceCommand(cleaned);
+                            if (speechMsg) {
+                                speakCompletionAndStop(speechMsg, rec);
+                            } else {
+                                // 쿨다운/중복/미인식 -> 이번 듣기 세션 정리
+                                resetSpeechSessionAfterCommand(rec, isStandbyMode);
                             }
                         }
                     }
@@ -2489,18 +2642,16 @@
                 };
 
                 rec.onend = () => {
+                    isRecActive = false;
                     clearTimeout(restartTimer);
-                    if (isStandbyMode || isAwakeForCommand) {
-                        // iOS Safari는 연속 재시작 시 약간의 딜레이가 있어야 안정적으로 마이크 재연결됨
-                        const delay = DEVICE_INFO.isIOS ? 450 : 250;
-                        restartTimer = setTimeout(() => {
-                            if (isStandbyMode || isAwakeForCommand) {
-                                try { rec.start(); } catch (e) {}
-                            }
-                        }, delay);
-                    } else {
+                    // 체크가 완료되어 정지했거나 실행 잠금 중이면 재시작하지 않음 (중복 기록 방지의 핵심)
+                    if (isVoiceExecutionLocked || (!isStandbyMode && !isAwakeForCommand)) {
                         updateVoiceVisualState();
+                        return;
                     }
+                    // 아직 명령을 기다리는 중일 때만 세션 유지
+                    const baseDelay = DEVICE_INFO.isIOS ? 450 : 300;
+                    restartTimer = setTimeout(restartListening, baseDelay);
                 };
 
                 return rec;
@@ -2569,7 +2720,8 @@
             activateAwakeCommandWindow();
             document.getElementById('voice-transcript-text').innerHTML =
                 `<span class="text-rose-600 dark:text-rose-400">🎙️ 지금 말씀하세요!</span> 예: "200ml 수유했어", "기저귀 갈았어", "응아 봤어"`;
-            try { recognition.start(); } catch (e) {}
+            processedResultIndices.clear();
+            try { recognition.start(); } catch (e) { restartListening(); }
         }
 
         function updateVoiceVisualState() {
@@ -2625,10 +2777,40 @@
         }
 
         function parseAndExecuteVoiceCommand(rawText) {
-            if (!rawText || !rawText.trim()) return false;
+            if (!rawText || !rawText.trim()) return null;
 
-            const cleanedText = rawText.replace(/(빅스비|하이\s*빅스비|빅스비야|시리|시리야|헤이\s*시리)/g, '').trim();
+            const now = Date.now();
+            const cleanedText = rawText.replace(/(빅스비|하이\s*빅스비|빅스비야|믹스비|픽스비|시리|시리야|헤이\s*시리)/g, '').trim();
+            if (!cleanedText) return null;
+
             const normalized = normalizeKoreanNumbers(cleanedText);
+            const compactKey = normalized.replace(/\s+/g, '');
+
+            // 1) 3초 쿨다운: 직전 기록 직후 재호출은 무조건 차단 (잔여 이벤트·중복 인식 방지)
+            if (isVoiceExecutionLocked || (now - lastVoiceExecutionTime < VOICE_COOLDOWN_MS)) {
+                return null;
+            }
+            // 2) 동일 문장 5초 디바운스: 같은 내용이 5초 안에 또 들어오면 차단
+            if (compactKey && compactKey === lastExecutedTranscript && (now - lastVoiceExecutionTime < VOICE_DUPLICATE_WINDOW_MS)) {
+                return null;
+            }
+
+            // 기록 실행 잠금 (성공 판정 시 즉시 3초 잠금)
+            const lockExecution = () => {
+                isVoiceExecutionLocked = true;
+                lastVoiceExecutionTime = Date.now();
+                lastExecutedTranscript = compactKey;
+                clearTimeout(voiceUnlockTimer);
+                voiceUnlockTimer = setTimeout(() => { isVoiceExecutionLocked = false; }, VOICE_COOLDOWN_MS);
+            };
+
+            // 개별 addRecord/startSleep의 TTS는 잠시 끄고, 완료 안내는 speakCompletionAndStop에서 한 번만
+            const exec = (fn) => {
+                suppressSpeechFeedback = true;
+                try { fn(); } finally { suppressSpeechFeedback = false; }
+                lockExecution();
+            };
+
             const sourceLabel = DEVICE_INFO.isIOS ? 'iPhone 음성' : 'Galaxy 음성';
 
             document.getElementById('voice-transcript-text').innerHTML =
@@ -2647,8 +2829,8 @@
                 else if (/진밥/.test(normalized)) stage = '진밥';
                 else if (/죽/.test(normalized)) stage = '죽';
                 else if (/밥/.test(normalized)) stage = '진밥';
-                addRecord('solid', { amount, unit: 'g', stage, memo: '', method: sourceLabel });
-                return true;
+                exec(() => addRecord('solid', { amount, unit: 'g', stage, memo: '', method: sourceLabel }));
+                return `이유식 ${amount}그램 체크했습니다`;
             }
 
             if (/(수유|분유|모유|젖|우유|맘마|먹었|먹였)/.test(normalized)) {
@@ -2656,72 +2838,108 @@
                 const mlMatch = normalized.match(/(\d+)\s*(ml|미리|밀리|cc|씨씨)?/i);
 
                 if (minMatch && /모유|직수/.test(normalized)) {
-                    addRecord('feed', { amount: parseInt(minMatch[1], 10), unit: 'min', method: `${sourceLabel}(모유)` });
-                    return true;
+                    const mins = parseInt(minMatch[1], 10);
+                    if (mins > 0 && mins <= 120) {
+                        exec(() => addRecord('feed', { amount: mins, unit: 'min', method: `${sourceLabel}(모유)` }));
+                        return `모유 수유 ${mins}분 체크했습니다`;
+                    }
                 } else if (mlMatch) {
                     const amount = parseInt(mlMatch[1], 10);
                     if (amount > 0 && amount <= 1000) {
-                        addRecord('feed', { amount, unit: 'ml', method: sourceLabel });
-                        return true;
+                        exec(() => addRecord('feed', { amount, unit: 'ml', method: sourceLabel }));
+                        return `수유 ${amount}밀리리터 체크했습니다`;
                     }
                 } else {
                     const stage = getStageByDays(calculateDDay());
-                    addRecord('feed', { amount: stage.recSingleMl, unit: 'ml', method: `${sourceLabel}(권장량)` });
-                    return true;
+                    exec(() => addRecord('feed', { amount: stage.recSingleMl, unit: 'ml', method: `${sourceLabel}(권장량)` }));
+                    return `수유 ${stage.recSingleMl}밀리리터 체크했습니다`;
                 }
             }
 
             if (/(대소변|똥오줌|쉬랑\s*응아|소변\s*대변)/.test(normalized)) {
-                addRecord('diaper', { subtype: '대소변', method: sourceLabel });
-                return true;
+                exec(() => addRecord('diaper', { subtype: '대소변', method: sourceLabel }));
+                return `대소변 기저귀 체크했습니다`;
             }
             if (/(대변|응아|응가|똥|황금변|큰거)/.test(normalized)) {
-                addRecord('diaper', { subtype: '대변', method: sourceLabel });
-                return true;
+                exec(() => addRecord('diaper', { subtype: '대변', method: sourceLabel }));
+                return `대변 기저귀 체크했습니다`;
             }
             if (/(소변|쉬|오줌|기저귀|갈았|교체)/.test(normalized)) {
-                addRecord('diaper', { subtype: '소변', method: sourceLabel });
-                return true;
+                exec(() => addRecord('diaper', { subtype: '소변', method: sourceLabel }));
+                return `소변 기저귀 체크했습니다`;
             }
 
             if (/(일어났|잠\s*깼|깼어|기상|눈\s*떴|다\s*잤|수면\s*종료|수면\s*끝)/.test(normalized)) {
-                endSleep();
-                return true;
+                const wasSleeping = !!activeSleepStart;
+                exec(() => endSleep());
+                return wasSleeping ? `기상 시간 체크했습니다` : `수면 중인 기록이 없습니다`;
             }
             if (/(잠들었|낮잠|밤잠|재웠|잔다|잠자|자요|취침|수면\s*시작)/.test(normalized)) {
-                startSleep();
-                return true;
+                exec(() => startSleep());
+                return activeSleepStart ? `수면 시작 체크했습니다` : `이미 수면 중입니다`;
             }
 
-            showToast(`"${cleanedText}" — 예: "200ml 수유했어", "응아 봤어"처럼 말씀해주세요.`, 'warn');
-            return false;
+            showToast(`"${cleanedText}" — 예: "이유식 80g", "200ml 수유했어", "응아 봤어"처럼 말씀해주세요.`, 'warn');
+            return null;
         }
+
+        // 음성 예시 칩(원터치 테스트) 전용: 실행 후 완료 안내 + 마이크 정지
+        function runVoiceChip(text) {
+            unlockCrossPlatformAudio();
+            const speechMsg = parseAndExecuteVoiceCommand(text);
+            if (speechMsg) {
+                speakCompletionAndStop(speechMsg, recognition);
+            }
+        }
+
         function handleUrlQueryCommands() {
             try {
                 const params = new URLSearchParams(window.location.search);
                 const voiceParam = params.get('voice') || params.get('q') || params.get('text');
                 const cmdParam = params.get('cmd') || params.get('action');
 
+                // 단축어/루틴 실행 공통 처리: 개별 TTS는 끄고 완료 안내를 한 번만
+                const runUrlCommand = (spokenMsg, fn) => {
+                    suppressSpeechFeedback = true;
+                    try { fn(); } finally { suppressSpeechFeedback = false; }
+                    speakCompletionAndStop(spokenMsg, recognition);
+                };
+
                 let executed = false;
                 if (voiceParam) {
-                    setTimeout(() => parseAndExecuteVoiceCommand(decodeURIComponent(voiceParam)), 350);
+                    setTimeout(() => {
+                        const speechMsg = parseAndExecuteVoiceCommand(decodeURIComponent(voiceParam));
+                        if (speechMsg) speakCompletionAndStop(speechMsg, recognition);
+                    }, 350);
                     executed = true;
                 } else if (cmdParam) {
                     const decodedCmd = decodeURIComponent(cmdParam).trim();
                     const amount = parseInt(params.get('amount') || '200', 10);
                     setTimeout(() => {
                         // Siri 단축어 영문/한글 키워드 모두 지원 (?cmd=수유200, ?cmd=기저귀, ?cmd=대변, ?cmd=수면시작, ?cmd=수면종료)
-                        if (decodedCmd === 'feed') addRecord('feed', { amount, unit: 'ml', method: 'Siri·빅스비 단축어' });
-                        else if (decodedCmd === 'solid' || decodedCmd.startsWith('이유식')) {
+                        if (decodedCmd === 'feed') {
+                            runUrlCommand(`수유 ${amount}밀리리터 체크했습니다`,
+                                () => addRecord('feed', { amount, unit: 'ml', method: 'Siri·빅스비 단축어' }));
+                        } else if (decodedCmd === 'solid' || decodedCmd.startsWith('이유식')) {
                             const gMatch = decodedCmd.match(/(\d+)/);
-                            const g = gMatch ? parseInt(gMatch[1], 10) : solidAmount;
-                            addRecord('solid', { amount: (g > 0 && g <= 500) ? g : solidAmount, unit: 'g', stage: '', memo: '', method: 'Siri·빅스비 단축어' });
+                            const gRaw = gMatch ? parseInt(gMatch[1], 10) : solidAmount;
+                            const g = (gRaw > 0 && gRaw <= 500) ? gRaw : solidAmount;
+                            runUrlCommand(`이유식 ${g}그램 체크했습니다`,
+                                () => addRecord('solid', { amount: g, unit: 'g', stage: '', memo: '', method: 'Siri·빅스비 단축어' }));
+                        } else if (decodedCmd === 'diaper_pee' || decodedCmd === 'pee') {
+                            runUrlCommand('소변 기저귀 체크했습니다',
+                                () => addRecord('diaper', { subtype: '소변', method: 'Siri·빅스비 단축어' }));
+                        } else if (decodedCmd === 'diaper_poop' || decodedCmd === 'poop') {
+                            runUrlCommand('대변 기저귀 체크했습니다',
+                                () => addRecord('diaper', { subtype: '대변', method: 'Siri·빅스비 단축어' }));
+                        } else if (decodedCmd === 'sleep_start' || decodedCmd === 'sleep') {
+                            runUrlCommand('수면 시작 체크했습니다', () => startSleep());
+                        } else if (decodedCmd === 'sleep_end' || decodedCmd === 'wake') {
+                            runUrlCommand('기상 시간 체크했습니다', () => endSleep());
+                        } else {
+                            const speechMsg = parseAndExecuteVoiceCommand(decodedCmd);
+                            if (speechMsg) speakCompletionAndStop(speechMsg, recognition);
                         }
-                        else if (decodedCmd === 'diaper_pee' || decodedCmd === 'pee') addRecord('diaper', { subtype: '소변', method: 'Siri·빅스비 단축어' });
-                        else if (decodedCmd === 'diaper_poop' || decodedCmd === 'poop') addRecord('diaper', { subtype: '대변', method: 'Siri·빅스비 단축어' });
-                        else if (decodedCmd === 'sleep_start' || decodedCmd === 'sleep') startSleep();
-                        else if (decodedCmd === 'sleep_end' || decodedCmd === 'wake') endSleep();
-                        else parseAndExecuteVoiceCommand(decodedCmd);
                     }, 350);
                     executed = true;
                 }
@@ -2732,6 +2950,7 @@
                 }
             } catch (e) {}
         }
+
         function openModal(id) {
             if (id === 'profile-modal') {
                 document.getElementById('input-baby-name').value = profile.name || '';
