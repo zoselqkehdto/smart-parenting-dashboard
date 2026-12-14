@@ -1,0 +1,2334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+    <meta name="theme-color" content="#F8FAFC" id="meta-theme-color">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>스마트 육아 음성 대시보드 (수유·기저귀·잠 & D+ 가이드)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        night: {
+                            bg: '#05070A',
+                            card: '#0F131B',
+                            elevated: '#181F2C',
+                            border: '#273142'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        :root {
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --safe-left: env(safe-area-inset-left, 0px);
+            --safe-right: env(safe-area-inset-right, 0px);
+            --font-scale: 1;
+        }
+
+        /* 루트 폰트 스케일: Tailwind의 모든 rem 단위(text-xs ~ text-3xl, p-*, gap-*)가 비례해서 확실히 커짐 */
+        html {
+            font-size: calc(16px * var(--font-scale)) !important;
+            word-break: keep-all;
+            overflow-wrap: break-word;
+            width: 100%;
+            max-width: 100vw;
+            overflow-x: hidden;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* 크게 / 특대 글씨 모드 (예외 없이 모든 UI 글씨가 시원하게 확대됨) */
+        html.large-text {
+            --font-scale: 1.22;
+        }
+        html.extra-large-text {
+            --font-scale: 1.45;
+        }
+
+        body {
+            width: 100%;
+            max-width: 100vw;
+            min-height: 100dvh;
+            overflow-x: hidden;
+            margin: 0;
+            padding-top: var(--safe-top);
+            padding-bottom: calc(88px + var(--safe-bottom));
+            padding-left: var(--safe-left);
+            padding-right: var(--safe-right);
+            font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            transition: padding 0.25s ease, background-color 0.3s ease;
+        }
+
+        /* 꽉찬화면(전체화면 & 시네마틱 확장) 모드 스타일 */
+        body.cinema-fullscreen {
+            padding-bottom: calc(28px + var(--safe-bottom)) !important;
+        }
+        body.cinema-fullscreen #app-header-inner {
+            padding-top: 0.35rem !important;
+            padding-bottom: 0.35rem !important;
+            padding-left: 0.5rem !important;
+            padding-right: 0.5rem !important;
+        }
+        body.cinema-fullscreen #main-dashboard {
+            max-width: 100% !important;
+            padding-left: 0.5rem !important;
+            padding-right: 0.5rem !important;
+            padding-top: 0.5rem !important;
+            gap: 0.65rem !important;
+        }
+
+        /* 모든 내부 카드와 그리드 아이템이 화면 폭 밖으로 삐져나가지 않도록 강제 */
+        header, main, section, div, article {
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        /* 눈부심 방지 수면 디밍 오버레이 */
+        #night-dimmer-overlay {
+            position: fixed;
+            inset: 0;
+            background-color: #000000;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+
+        /* 기본 세로(Portrait) 레이아웃: 1열 전체 폭(100%) 맞춤 */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.85rem;
+            width: 100%;
+        }
+
+        .dashboard-pane {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            width: 100%;
+            min-width: 0;
+        }
+
+        /* 가로(Landscape) 또는 데스크탑: 좌우 50% : 50% 균형 분할 */
+        @media (orientation: landscape) and (min-width: 600px), (min-width: 1024px) {
+            body:not(.force-portrait) .dashboard-grid {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                gap: 1rem;
+                align-items: start;
+            }
+            body:not(.force-portrait) .dashboard-pane {
+                max-height: calc(100dvh - 4.8rem);
+                overflow-y: auto;
+                padding-right: 0.25rem;
+            }
+        }
+
+        /* 수동 가로 2단 뷰 전환 (.force-landscape) */
+        body.force-landscape .dashboard-grid {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 0.75rem;
+            align-items: start;
+        }
+        body.force-landscape .dashboard-pane {
+            max-height: calc(100dvh - 4.8rem);
+            overflow-y: auto;
+        }
+
+        /* 수동 세로 1단 뷰 강제 (.force-portrait) */
+        body.force-portrait .dashboard-grid {
+            grid-template-columns: minmax(0, 1fr) !important;
+        }
+        body.force-portrait .dashboard-pane {
+            max-height: none !important;
+            overflow-y: visible !important;
+        }
+
+        /* 빅스비 호출 대기 / 인식 애니메이션 */
+        @keyframes bixby-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); }
+            70% { box-shadow: 0 0 0 12px rgba(37, 99, 235, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+        }
+        .bixby-standby-active {
+            animation: bixby-pulse 2.2s infinite;
+        }
+
+        @keyframes command-awake {
+            0% { transform: scale(0.99); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { transform: scale(1.01); box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.99); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .bixby-command-listening {
+            animation: command-awake 1.2s infinite;
+        }
+
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 9999px; }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 0.5rem;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.35);
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 1.375rem;
+            width: 1.375rem;
+            border-radius: 50%;
+            background: #F59E0B;
+            margin-top: -0.4375rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-night-bg dark:text-slate-100 transition-colors duration-300">
+
+    <!-- 눈부심 방지 디밍 오버레이 -->
+    <div id="night-dimmer-overlay"></div>
+
+    <!-- 상단 토스트 알림 -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 상단 통합 컨트롤 헤더 (모든 폰트 크기 rem 통일로 글씨 확대시 함께 선명해짐) -->
+    <header class="sticky top-0 z-30 w-full bg-white/95 dark:bg-night-card/95 backdrop-blur-md border-b-2 border-slate-200 dark:border-night-border">
+        <div id="app-header-inner" class="w-full max-w-7xl mx-auto px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 transition-all">
+            
+            <!-- 1행: 아기 프로필 & D+ 뱃지 & 기기 표시 -->
+            <div class="flex items-center justify-between gap-2 w-full sm:w-auto">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <button onclick="openModal('profile-modal')" class="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-night-elevated flex items-center justify-center text-xl border-2 border-rose-200 dark:border-night-border active:scale-95 transition shrink-0" title="아기 이름·D+ 설정">
+                        👶
+                    </button>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button onclick="openModal('profile-modal')" class="flex items-center gap-1 text-left group active:opacity-75 transition max-w-full" title="아기 이름 변경">
+                                <h1 id="baby-name-display" class="text-base sm:text-lg font-black tracking-tight truncate group-hover:text-rose-600 transition">우리 아기</h1>
+                                <i class="ph-bold ph-pencil-simple text-xs text-slate-500 shrink-0"></i>
+                            </button>
+                            <span id="d-day-badge" class="px-2 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white shrink-0">
+                                D+45
+                            </span>
+                            <span id="month-badge" class="px-2 py-0.5 rounded-full text-[0.7rem] font-extrabold bg-slate-200 dark:bg-night-elevated text-slate-800 dark:text-slate-200 shrink-0">
+                                생후 1개월
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <p id="baby-birth-display" class="text-[0.7rem] font-bold text-slate-500 dark:text-slate-400">2026.10.30 출생 · 첫째</p>
+                            <span id="device-platform-badge" class="px-1.5 py-0.5 rounded text-[0.65rem] font-black bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                                📱 기기 확인중
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2행: 핵심 컨트롤 버튼 바 (가+ 글씨크기 / 꽉찬화면 / 상시전원 / 밝기 / 비율 / Siri·빅스비 / 설정) -->
+            <div class="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto overflow-x-auto pb-0.5 sm:pb-0">
+                <!-- 0. 글자 크기 3단계 토글 (보통 1.0 / 크게 1.22 / 특대 1.45) -->
+                <button id="font-size-btn" onclick="toggleFontSize()" class="px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-200 shrink-0" title="글자 크기 3단계 전환">
+                    <span id="font-size-label">가+ 크게</span>
+                </button>
+
+                <!-- 1. 꽉찬화면(전체화면) 모드 토글 -->
+                <button id="fullscreen-btn" onclick="toggleFullScreenMode()" class="px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-slate-100 dark:bg-night-elevated border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 shrink-0" title="꽉찬화면(전체화면) 설정">
+                    <i id="fullscreen-icon" class="ph-bold ph-corners-out text-sm"></i>
+                    <span id="fullscreen-label">꽉찬화면</span>
+                </button>
+
+                <!-- 2. 상시전원 ON/OFF -->
+                <button id="wakelock-btn" onclick="toggleWakeLock()" class="px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-slate-100 dark:bg-night-elevated border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 shrink-0" title="화면 꺼짐 방지">
+                    <i class="ph-bold ph-monitor text-sm"></i>
+                    <span>상시</span>
+                    <span id="wakelock-status" class="text-[0.65rem] px-1 py-0.5 rounded bg-slate-300 dark:bg-slate-700 font-black">OFF</span>
+                </button>
+
+                <!-- 3. 야간 수면 모드 (다크 + 디밍) -->
+                <button id="nightmode-btn" onclick="toggleNightMode()" class="px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-amber-100 dark:bg-indigo-950 border-amber-300 dark:border-indigo-700 text-amber-900 dark:text-amber-300 shrink-0" title="어두운 수면 모드">
+                    <i id="nightmode-icon" class="ph-fill ph-sun text-sm text-amber-600"></i>
+                    <span id="nightmode-label">밝게</span>
+                </button>
+
+                <!-- 4. 가로 / 세로 화면 비율 전환 -->
+                <button id="orientation-btn" onclick="toggleOrientation()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 text-xs font-black flex items-center gap-1 transition active:scale-95 shrink-0" title="가로 / 세로 비율 전환">
+                    <i class="ph-bold ph-device-rotate text-sm"></i>
+                    <span id="orientation-label">비율</span>
+                </button>
+
+                <!-- 5. 빅스비 / Siri 안내 & 설정 -->
+                <button onclick="openModal('bixby-modal')" class="px-2.5 py-1.5 rounded-xl bg-blue-100 dark:bg-blue-950 border-2 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-black flex items-center gap-1 transition active:scale-95 shrink-0" title="빅스비 · Siri 음성 연동">
+                    <i class="ph-fill ph-sparkle text-sm"></i>
+                    <span id="assistant-guide-btn-label">Siri·빅스비</span>
+                </button>
+
+                <button onclick="openModal('profile-modal')" class="p-1.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 transition active:scale-95 shrink-0" title="아기 설정">
+                    <i class="ph-bold ph-gear text-base"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- iOS / 인앱 브라우저 꽉찬화면 안내 배너 (닫기 가능) -->
+        <div id="ios-fullscreen-banner" class="hidden bg-blue-600 text-white px-3 py-2 text-xs font-bold">
+            <div class="w-full max-w-7xl mx-auto flex items-center justify-between gap-2">
+                <p class="leading-snug">
+                    📱 <strong>시네마틱 꽉찬화면 적용됨!</strong> 아이폰 Safari는 하단 <strong>공유(□↑) → '홈 화면에 추가'</strong>를 누르면 주소창 없는 완벽한 전체화면 앱으로 실행됩니다.
+                </p>
+                <button onclick="dismissIosFullscreenBanner()" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white font-black shrink-0">
+                    확인
+                </button>
+            </div>
+        </div>
+
+        <!-- 야간 수면 모드 활성화 시 미세 밝기 조절 바 -->
+        <div id="dimmer-control-bar" class="hidden bg-night-elevated border-t border-night-border px-3 py-2">
+            <div class="w-full max-w-7xl mx-auto flex items-center justify-between gap-3">
+                <div class="flex items-center gap-1.5 text-xs font-black text-amber-300 shrink-0">
+                    <i class="ph-fill ph-moon-stars text-sm"></i>
+                    <span>수면 밝기</span>
+                </div>
+                <div class="flex items-center gap-2 flex-1 max-w-md">
+                    <input type="range" id="brightness-slider" min="20" max="100" value="75" oninput="adjustScreenDimmer(this.value)" class="w-full">
+                    <span id="brightness-value" class="text-xs font-black text-amber-300 w-10 text-right">75%</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 반응형 대시보드 -->
+    <main id="main-dashboard" class="w-full max-w-7xl mx-auto px-3 pt-3 dashboard-grid transition-all">
+        
+        <!-- [패널 A] 시계·날씨 + 음성 인식 카드 + 수유/기저귀/잠 요약 및 원터치 기록 -->
+        <div class="dashboard-pane">
+
+            <!-- 0. 대형 디지털 시계 & 실시간 지역 날씨 위젯 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border shadow-xs flex items-center justify-between gap-2.5">
+                <!-- 실시간 시계 -->
+                <div class="min-w-0 flex-1">
+                    <div id="live-date-text" class="text-xs font-extrabold text-slate-600 dark:text-slate-300">2026년 12월 14일 (월)</div>
+                    <div class="flex items-baseline gap-1 mt-0.5 flex-wrap">
+                        <span id="live-ampm-text" class="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400">오후</span>
+                        <span id="live-time-text" class="text-2xl sm:text-3xl font-black tracking-tight font-mono">01:32</span>
+                        <span id="live-sec-text" class="text-xs sm:text-sm font-extrabold text-slate-400 font-mono">:00</span>
+                    </div>
+                    <div id="weather-outing-tip" class="text-[0.7rem] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mt-1">
+                        실내 적정온도 22~24℃ 유지
+                    </div>
+                </div>
+
+                <!-- 실시간 날씨 & 위치 버튼 -->
+                <div class="flex items-center gap-2 bg-slate-100 dark:bg-night-elevated px-2.5 py-2 rounded-2xl border border-slate-200 dark:border-night-border shrink-0">
+                    <div id="weather-icon" class="text-2xl sm:text-3xl">☀️</div>
+                    <div class="text-right">
+                        <div class="flex items-center justify-end gap-1">
+                            <span id="weather-temp" class="text-base sm:text-lg font-black">2°C</span>
+                            <span id="weather-desc" class="text-xs font-extrabold text-slate-600 dark:text-slate-300">맑음</span>
+                        </div>
+                        <div class="flex items-center justify-end gap-1 mt-0.5">
+                            <span id="weather-humidity" class="text-[0.7rem] font-bold text-slate-500">습도 45%</span>
+                            <button onclick="openModal('location-modal')" class="text-[0.7rem] font-black text-blue-600 dark:text-blue-400 underline">
+                                <span id="header-region-label">횡성군</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 1. 핸즈프리 "빅스비 / 시리" 호출 대기 & 크로스 플랫폼 음성 인식 컨트롤 -->
+            <section id="voice-panel" class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border shadow-xs transition-all">
+                <div class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span id="voice-status-badge" class="w-3 h-3 rounded-full bg-slate-400 shrink-0"></span>
+                        <h2 id="voice-panel-title" class="text-sm sm:text-base font-black">🎙️ 음성 자동 체크</h2>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <!-- 음성 안내(TTS) 피드백 ON/OFF -->
+                        <button id="tts-toggle-btn" onclick="toggleTtsFeedback()" class="px-2 py-1.5 rounded-full text-[0.7rem] font-black flex items-center gap-1 transition active:scale-95 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40" title="기록 완료 시 음성으로 읽어주기">
+                            <i id="tts-icon" class="ph-fill ph-speaker-high text-xs"></i>
+                            <span id="tts-btn-text">음성답변</span>
+                        </button>
+
+                        <!-- 아이 안고 있을 때 유용한 호출 대기 스위치 -->
+                        <button id="standby-toggle-btn" onclick="toggleBixbyStandby()" class="px-2.5 py-1.5 rounded-full text-[0.7rem] sm:text-xs font-black flex items-center gap-1 transition active:scale-95 bg-slate-200 dark:bg-night-elevated text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-night-border">
+                            <i class="ph-fill ph-ear text-sm"></i>
+                            <span id="standby-btn-text">호출대기 OFF</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 큰 원터치 음성 기록 버튼 -->
+                <button id="primary-voice-btn" onclick="triggerImmediateCommandListen()" class="w-full py-3.5 px-4 mb-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm active:scale-98 transition">
+                    <i class="ph-fill ph-microphone text-xl"></i>
+                    <span id="primary-voice-btn-label">🎙️ 음성으로 바로 기록하기</span>
+                </button>
+
+                <!-- 실시간 대형 음성 인식 자막 창 -->
+                <div class="w-full p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-200 dark:border-night-border">
+                    <div id="voice-engine-hint" class="text-[0.7rem] font-extrabold text-blue-700 dark:text-blue-300 mb-0.5">
+                        갤럭시 · 아이폰 공용 음성인식 준비됨
+                    </div>
+                    <p id="voice-transcript-text" class="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 leading-snug">
+                        <strong>"200ml 수유했어"</strong> 또는 <strong>"응아 봤어"</strong>라고 말해보세요!
+                    </p>
+                </div>
+
+                <!-- 빠른 음성 명령 테스트 칩 -->
+                <div class="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
+                    <span class="text-[0.7rem] font-extrabold text-slate-500 shrink-0">예시:</span>
+                    <button onclick="parseAndExecuteVoiceCommand('빅스비 지금 200ml 수유했어 체크해줘')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-extrabold transition">
+                        "200ml 수유"
+                    </button>
+                    <button onclick="parseAndExecuteVoiceCommand('시리 지금 기저귀 갈았어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-extrabold transition">
+                        "기저귀 갈았어"
+                    </button>
+                    <button onclick="parseAndExecuteVoiceCommand('지금 대변 응아 봤어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 font-extrabold transition">
+                        "응아 봤어"
+                    </button>
+                    <button onclick="parseAndExecuteVoiceCommand('지금 잠들었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 font-extrabold transition">
+                        "잠들었어"
+                    </button>
+                </div>
+            </section>
+
+            <!-- 2. 오늘의 3대 핵심 지표 요약 (모든 폰트 rem 단위로 글씨 확대 시 함께 시원하게 확대) -->
+            <section class="w-full grid grid-cols-3 gap-2">
+                <!-- 수유 카드 -->
+                <div class="bg-white dark:bg-night-card rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border-2 border-slate-200 dark:border-night-border flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-1 mb-1 flex-wrap">
+                        <span class="text-xs font-black text-rose-600 dark:text-rose-400">🍼 수유</span>
+                        <span id="feed-count-badge" class="text-[0.7rem] font-black px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 shrink-0">0회</span>
+                    </div>
+                    <div>
+                        <div class="flex items-baseline gap-0.5 flex-wrap">
+                            <span id="total-feed-ml" class="text-xl sm:text-2xl font-black">0</span>
+                            <span class="text-[0.7rem] font-extrabold text-slate-500">/<span id="target-feed-ml">840</span></span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-200 dark:bg-night-elevated rounded-full overflow-hidden mt-1.5">
+                            <div id="feed-progress-bar" class="h-full bg-rose-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="mt-2 pt-1 border-t border-slate-200 dark:border-night-border flex items-center justify-between gap-1 text-[0.7rem] flex-wrap">
+                        <span class="font-bold text-slate-500">경과</span>
+                        <span id="last-feed-elapsed" class="font-black text-rose-600 dark:text-rose-400">-</span>
+                    </div>
+                </div>
+
+                <!-- 기저귀 카드 -->
+                <div class="bg-white dark:bg-night-card rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border-2 border-slate-200 dark:border-night-border flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-1 mb-1 flex-wrap">
+                        <span class="text-xs font-black text-emerald-600 dark:text-emerald-400">🧷 기저귀</span>
+                        <span id="diaper-total-badge" class="text-[0.7rem] font-black px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">0회</span>
+                    </div>
+                    <div class="flex items-center justify-around py-0.5">
+                        <div class="text-center">
+                            <div class="text-[0.7rem] font-extrabold text-sky-600 dark:text-sky-400">💧소변</div>
+                            <div id="pee-count" class="text-lg sm:text-xl font-black">0</div>
+                        </div>
+                        <div class="w-0.5 h-6 bg-slate-200 dark:bg-night-border"></div>
+                        <div class="text-center">
+                            <div class="text-[0.7rem] font-extrabold text-amber-600 dark:text-amber-400">💩대변</div>
+                            <div id="poop-count" class="text-lg sm:text-xl font-black">0</div>
+                        </div>
+                    </div>
+                    <div class="mt-2 pt-1 border-t border-slate-200 dark:border-night-border flex items-center justify-between gap-1 text-[0.7rem] flex-wrap">
+                        <span class="font-bold text-slate-500">경과</span>
+                        <span id="last-diaper-elapsed" class="font-black text-emerald-600 dark:text-emerald-400">-</span>
+                    </div>
+                </div>
+
+                <!-- 수면 카드 -->
+                <div class="bg-white dark:bg-night-card rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border-2 border-slate-200 dark:border-night-border flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-1 mb-1 flex-wrap">
+                        <span class="text-xs font-black text-indigo-600 dark:text-indigo-400">🌙 수면</span>
+                        <span id="sleep-status-badge" class="text-[0.7rem] font-black px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-night-elevated text-slate-700 dark:text-slate-300 shrink-0">기상</span>
+                    </div>
+                    <div>
+                        <div id="total-sleep-time" class="text-base sm:text-xl font-black leading-tight">0시간 0분</div>
+                        <div class="text-[0.7rem] font-extrabold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                            권장 <span id="target-sleep-hours">15~17h</span>
+                        </div>
+                    </div>
+                    <div class="mt-2 pt-1 border-t border-slate-200 dark:border-night-border flex items-center justify-between gap-1 text-[0.7rem] flex-wrap">
+                        <span class="font-bold text-slate-500">횟수</span>
+                        <span id="sleep-count-display" class="font-black text-indigo-600 dark:text-indigo-400">0회</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. 원터치 빠른 기록 패널 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border space-y-2.5">
+                
+                <!-- 수유량 조절 및 원터치 버튼 -->
+                <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                        <span class="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400">🍼 수유량 (권장 <span id="quick-rec-ml">140</span>ml)</span>
+                        <div class="flex items-center gap-1 flex-wrap">
+                            <button onclick="setQuickFeed(80)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">80</button>
+                            <button onclick="setQuickFeed(120)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">120</button>
+                            <button onclick="setQuickFeed(160)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">160</button>
+                            <button onclick="setQuickFeed(200)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">200</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center justify-between bg-white dark:bg-night-card rounded-2xl p-1 border-2 border-slate-300 dark:border-night-border flex-1">
+                            <button onclick="adjustQuickFeed(-10)" class="w-10 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-lg active:scale-90 transition shrink-0">-</button>
+                            <span class="font-black text-lg"><span id="quick-feed-amount">140</span><span class="text-xs text-slate-500 ml-0.5">ml</span></span>
+                            <button onclick="adjustQuickFeed(10)" class="w-10 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-lg active:scale-90 transition shrink-0">+</button>
+                        </div>
+                        <button onclick="addRecord('feed', { amount: quickFeedAmount, unit: 'ml', method: '원터치' })" class="px-4 sm:px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm sm:text-base shadow-xs active:scale-95 transition shrink-0">
+                            수유 체크
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 기저귀 & 수면 원터치 그리드 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <!-- 기저귀 버튼 -->
+                    <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border flex flex-col justify-between gap-2">
+                        <span class="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400">🧷 기저귀 교체</span>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button onclick="addRecord('diaper', { subtype: '소변', method: '원터치' })" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-black text-xs sm:text-sm active:scale-95 transition">
+                                💧 소변
+                            </button>
+                            <button onclick="addRecord('diaper', { subtype: '대변', method: '원터치' })" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-black text-xs sm:text-sm active:scale-95 transition">
+                                💩 대변
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 수면 타이머 버튼 -->
+                    <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border flex flex-col justify-between gap-2">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-400">🌙 잠 타이머</span>
+                            <span id="sleep-card-timer" class="text-xs sm:text-sm font-black font-mono text-indigo-600 dark:text-indigo-300">00:00:00</span>
+                        </div>
+                        <button id="sleep-toggle-btn" onclick="toggleSleep()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+                            <i class="ph-fill ph-moon-stars text-sm"></i>
+                            <span>지금 잠들었어요</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- [패널 B] D+ 시기별 가이드 + 지역 육아 지원정보 + 실시간 타임라인 -->
+        <div class="dashboard-pane">
+            
+            <!-- 4. D+ 시기별 권장 수유량 & 아기 행동/발달 정보 카드 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
+                <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <span id="guide-stage-badge" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
+                        생후 1~2개월 (D+31~60)
+                    </span>
+                    <button onclick="resetGuideToCurrent()" class="text-xs font-extrabold text-slate-500 hover:text-rose-600 transition shrink-0">
+                        내 아기 시기로 ↺
+                    </button>
+                </div>
+
+                <h3 id="guide-title" class="text-sm sm:text-base font-black leading-snug mb-2.5">
+                    사회적 미소를 짓고 "아~ 우~" 옹알이를 시작해요!
+                </h3>
+
+                <!-- 시기별 권장 수유/수면 수치 그리드 -->
+                <div class="grid grid-cols-3 gap-1.5 mb-2.5">
+                    <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
+                        <div class="text-[0.7rem] font-extrabold text-slate-500">1회 권장량</div>
+                        <div id="guide-single-feed" class="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5">120~160ml</div>
+                    </div>
+                    <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
+                        <div class="text-[0.7rem] font-extrabold text-slate-500">하루 총 수유</div>
+                        <div id="guide-daily-feed" class="text-xs sm:text-sm font-black mt-0.5">720~960ml</div>
+                    </div>
+                    <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
+                        <div class="text-[0.7rem] font-extrabold text-slate-500">권장 수면</div>
+                        <div id="guide-sleep-rec" class="text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-400 mt-0.5">15~17시간</div>
+                    </div>
+                </div>
+
+                <!-- 이 시기 아기가 하는 주요 행동 -->
+                <div class="space-y-1 mb-2.5">
+                    <div class="text-xs font-black text-slate-500">👶 이 시기 주요 발달 및 행동</div>
+                    <ul id="guide-behaviors" class="space-y-1 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
+                        <!-- JS 동적 렌더링 -->
+                    </ul>
+                </div>
+
+                <!-- 돌봄 체크포인트 -->
+                <div class="p-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                    <strong class="font-black">💡 돌봄 포인트:</strong> <span id="guide-care-tip"></span>
+                </div>
+
+                <!-- 다른 시기 미리보기 탭 -->
+                <div id="stage-selector-pills" class="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
+                    <!-- JS 동적 렌더링 -->
+                </div>
+            </section>
+
+            <!-- 4-2. 위치 기반 D+ 시기별 지역 육아 프로그램 & 지원정보 카드 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
+                <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg bg-blue-600/15 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs shrink-0">
+                            <i class="ph-fill ph-map-pin"></i>
+                        </span>
+                        <h3 class="text-sm sm:text-base font-black">우리 지역 육아·지원 안내</h3>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="requestGpsLocation()" class="px-2.5 py-1 rounded-xl text-xs font-black bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 active:scale-95 transition">
+                            <i class="ph-bold ph-crosshair"></i>
+                            <span>위치제공</span>
+                        </button>
+                        <button onclick="openModal('location-modal')" class="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-200 dark:bg-night-elevated text-slate-800 dark:text-slate-200">
+                            지역변경
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 현재 적용된 지역 & 아기 시기 요약 배너 -->
+                <div class="p-2.5 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                    <div class="text-xs min-w-0">
+                        <span id="local-region-badge" class="font-black text-blue-800 dark:text-blue-300">강원특별자치도 횡성군</span>
+                        <span class="text-slate-500"> · </span>
+                        <span id="local-stage-summary" class="font-extrabold">D+45 (첫째아) 맞춤</span>
+                    </div>
+                    <span id="gps-status-chip" class="text-[0.7rem] font-black px-2 py-0.5 rounded-full bg-white dark:bg-night-card text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800 shrink-0">
+                        기본지역
+                    </span>
+                </div>
+
+                <!-- 시기별 지역 지원금 & 프로그램 리스트 -->
+                <div id="local-programs-list" class="space-y-2">
+                    <!-- JS 동적 렌더링 -->
+                </div>
+
+                <!-- 전국 공통 온라인 신청 포털 바로가기 -->
+                <div class="mt-2.5 pt-2 border-t border-slate-200 dark:border-night-border flex items-center justify-between gap-1.5 text-xs flex-wrap">
+                    <span class="font-black text-slate-500 shrink-0">신청포털:</span>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <a href="https://www.gov.kr" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-night-elevated font-extrabold text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-night-border">
+                            정부24 ↗
+                        </a>
+                        <a href="https://www.bokjiro.go.kr" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-night-elevated font-extrabold text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-night-border">
+                            복지로 ↗
+                        </a>
+                        <a href="https://www.childcare.go.kr" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-night-elevated font-extrabold text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-night-border">
+                            육아포털 ↗
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. 실시간 육아 기록 타임라인 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <h2 class="text-sm sm:text-base font-black">📋 육아 타임라인</h2>
+                        <input type="date" id="log-date-picker" onchange="renderDashboard()" class="text-xs font-extrabold bg-slate-100 dark:bg-night-elevated px-2 py-1 rounded-xl border border-slate-300 dark:border-night-border outline-none">
+                    </div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <button onclick="filterLogs('all')" data-filter="all" class="filter-btn active px-2 py-1 rounded-lg text-[0.7rem] font-black bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900">전체</button>
+                        <button onclick="filterLogs('feed')" data-filter="feed" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">수유</button>
+                        <button onclick="filterLogs('diaper')" data-filter="diaper" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">기저귀</button>
+                        <button onclick="filterLogs('sleep')" data-filter="sleep" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">잠</button>
+                    </div>
+                </div>
+
+                <div id="timeline-list" class="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
+                    <!-- JS 동적 렌더링 -->
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 모달 1: 아기 프로필 & D+ 설정 -->
+    <div id="profile-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-night-card rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-slate-200 dark:border-night-border">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-black">👶 아기 이름 및 D+ 정보 설정</h3>
+                <button onclick="closeModal('profile-modal')" class="p-2 rounded-xl bg-slate-100 dark:bg-night-elevated text-slate-600">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <div class="space-y-3.5">
+                <div>
+                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">아기 이름 / 태명 (언제든 변경 가능)</label>
+                    <input type="text" id="input-baby-name" placeholder="예: 튼튼이, 서준이, 하윤이" class="w-full px-3.5 py-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base outline-none focus:border-rose-500">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">생년월일 (D+ 자동계산)</label>
+                        <input type="date" id="input-baby-birth" class="w-full px-3 py-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-sm outline-none focus:border-rose-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">출생 순위</label>
+                        <select id="input-birth-order" class="w-full px-3 py-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-sm outline-none focus:border-rose-500">
+                            <option value="1">첫째 아기</option>
+                            <option value="2">둘째 아기</option>
+                            <option value="3">셋째 이상</option>
+                        </select>
+                    </div>
+                </div>
+                <button onclick="saveProfile()" class="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-base shadow-sm transition">
+                    저장하고 적용하기
+                </button>
+                <div class="pt-3 border-t border-slate-200 dark:border-night-border flex justify-between text-xs font-extrabold">
+                    <button onclick="loadSampleData()" class="text-slate-600 dark:text-slate-300 hover:underline">오늘 예시 기록 채우기</button>
+                    <button onclick="clearAllData()" class="text-rose-600 hover:underline">전체 기록 초기화</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모달 2: 위치 정보 제공(GPS) 및 거주 지역 선택 -->
+    <div id="location-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-night-card rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-slate-200 dark:border-night-border">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-black">📍 지역 위치 설정</h3>
+                <button onclick="closeModal('location-modal')" class="p-2 rounded-xl bg-slate-100 dark:bg-night-elevated text-slate-600">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <p class="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 mb-3 leading-relaxed">
+                현재 GPS 위치를 제공하거나 지역을 선택하면 날씨와 아기의 <strong>D+ 시기에 신청할 수 있는 지역 육아 프로그램·지원금</strong>을 보여드립니다.
+            </p>
+
+            <button onclick="requestGpsLocation(true)" class="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-xs mb-3.5 active:scale-95 transition">
+                <i class="ph-bold ph-crosshair text-lg"></i>
+                <span>현재 GPS 위치 정보 제공하기</span>
+            </button>
+
+            <div class="space-y-2.5">
+                <label class="block text-xs font-black text-slate-600 dark:text-slate-300">또는 시·도 / 시·군 직접 선택</label>
+                <select id="select-region-preset" class="w-full px-3.5 py-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-sm outline-none focus:border-blue-500">
+                    <option value="gangwon_hoengseong">강원특별자치도 횡성군</option>
+                    <option value="gangwon_chuncheon">강원특별자치도 춘천시</option>
+                    <option value="gangwon_wonju">강원특별자치도 원주시</option>
+                    <option value="gangwon_gangneung">강원특별자치도 강릉시</option>
+                    <option value="seoul">서울특별시</option>
+                    <option value="gyeonggi">경기도</option>
+                    <option value="incheon">인천광역시</option>
+    <!-- 모달 3: 갤럭시 빅스비 & 아이폰 Siri 단축어 연동 가이드 -->
+    <div id="bixby-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-night-card rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-slate-200 dark:border-night-border max-h-[85dvh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-base">🎙️</span>
+                    <div>
+                        <h3 class="text-lg font-black">갤럭시 빅스비 · 아이폰 Siri 연동</h3>
+                        <p id="modal-detected-device-text" class="text-xs font-extrabold text-blue-600 dark:text-blue-400">현재 접속 기기 확인중</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('bixby-modal')" class="p-2 rounded-xl bg-slate-100 dark:bg-night-elevated text-slate-600">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
+                <!-- 아이폰 Siri 단축어 가이드 -->
+                <div id="guide-card-ios" class="p-3.5 rounded-2xl bg-indigo-500/15 border-2 border-indigo-500/35">
+                    <div class="flex items-center justify-between mb-1">
+                        <h4 class="font-black text-indigo-800 dark:text-indigo-300">🍎 아이폰 (iOS Safari · Siri 단축어)</h4>
+                        <span id="badge-current-ios" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white">현재 기기</span>
+                    </div>
+                    <p class="text-slate-700 dark:text-slate-200 font-medium mb-2">
+                        1. 앱 내 <strong>[말하기]</strong> 또는 <strong>[호출대기 ON]</strong>을 누르면 Safari 음성 인식이 바로 작동합니다.<br>
+                        2. 화면이 꺼져 있을 때도 <em>"Siri야, 수유 200 기록해"</em>로 자동 체크하려면 <strong>[단축어] 앱 → URL 열기</strong>에 아래 주소를 등록하세요:
+                    </p>
+                    <div class="grid grid-cols-2 gap-1.5 mb-2">
+                        <button onclick="copyShortcutUrl('?cmd=수유200')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
+                            🍼 수유 200ml 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=수유200</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=기저귀')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
+                            💧 기저귀(소변) 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=기저귀</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=대변')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
+                            💩 대변(응아) 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=대변</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=수면시작')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
+                            🌙 수면 시작 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=수면시작</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 갤럭시 빅스비 루틴 가이드 -->
+                <div id="guide-card-android" class="p-3.5 rounded-2xl bg-blue-500/15 border-2 border-blue-500/35">
+                    <div class="flex items-center justify-between mb-1">
+                        <h4 class="font-black text-blue-800 dark:text-blue-300">📱 갤럭시 (Android · 빅스비 루틴)</h4>
+                        <span id="badge-current-android" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white">현재 기기</span>
+                    </div>
+                    <p class="text-slate-700 dark:text-slate-200 font-medium mb-2">
+                        1. 상단 <strong>[호출대기 ON]</strong>과 <strong>[상시전원 ON]</strong>을 켜두면 손을 대지 않고 <strong>"빅스비~"</strong>라고 부른 뒤 바로 말할 수 있습니다.<br>
+                        2. 갤럭시 <strong>[모드 및 루틴] → 웹사이트 열기</strong>에 아래 주소를 등록하면 잠금화면에서도 음성으로 자동 체크됩니다.
+                    </p>
+                    <code id="bixby-sample-url" class="block p-2.5 rounded-xl bg-white dark:bg-night-card text-xs text-blue-700 dark:text-blue-300 break-all font-mono border border-slate-300 dark:border-night-border">
+                        현재주소?voice=수유 200ml 체크해줘
+                    </code>
+                    <button onclick="copyShortcutUrl('?voice=수유 200ml 체크해줘')" class="mt-2 px-3.5 py-2 rounded-xl bg-blue-600 text-white font-black text-xs">
+                        빅스비 루틴용 URL 복사하기
+                    </button>
+                </div>
+
+                <!-- 꽉찬화면(전체화면) 팁 -->
+                <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-300 dark:border-night-border">
+                    <h4 class="font-black text-slate-800 dark:text-slate-200 mb-1">⛶ 모바일 100% 전체화면(앱 모드) 사용 팁</h4>
+                    <p class="text-slate-600 dark:text-slate-300 font-medium">
+                        • <strong>갤럭시(삼성 인터넷/크롬):</strong> 상단 <strong>[꽉찬화면]</strong> 버튼을 누르면 상태바·주소창까지 모두 사라진 전체화면으로 전환됩니다.<br>
+                        • <strong>아이폰(Safari):</strong> 하단 <strong>공유 버튼(□↑) → '홈 화면에 추가'</strong>를 누르면 홈 화면에 아이콘이 생성되며, 실행 시 주소창 없는 완벽한 전체화면 앱으로 작동합니다.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모달 4: 기록 수정 모달 -->
+    <div id="edit-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-night-card rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-slate-200 dark:border-night-border">
+            <h3 class="text-lg font-black mb-3">✏️ 기록 수정</h3>
+            <input type="hidden" id="edit-record-id">
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">기록 시각</label>
+                    <input type="time" id="edit-record-time" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
+                </div>
+                <div id="edit-amount-group">
+                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">수유량 (ml 또는 분)</label>
+                    <input type="number" id="edit-record-amount" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button onclick="closeModal('edit-modal')" class="flex-1 py-3 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-sm">취소</button>
+                    <button onclick="saveEditedRecord()" class="flex-1 py-3 rounded-xl bg-rose-600 text-white font-black text-sm">저장</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. D+ 시기별 권장 수유량 & 발달 가이드 데이터베이스
+        // ==========================================
+        const GROWTH_STAGES = [
+            {
+                id: 'stage_0_1m',
+                minDays: 0,
+                maxDays: 30,
+                badge: '신생아기 (D+0~30)',
+                title: '엄마 아빠 목소리를 기억하고 배냇짓을 보여줘요!',
+                singleFeed: '60~120ml',
+                recSingleMl: 90,
+                dailyFeed: '500~750ml',
+                sleepHours: '16~18시간',
+                behaviors: [
+                    '2~3시간 간격으로 하루 8~12회 자주 수유를 찾아요.',
+                    '배냇짓(무의식 미소)을 짓고 20~30cm 거리 얼굴에 초점을 맞춰요.',
+                    '모로 반사(깜짝 놀라며 팔을 벌리는 반사)가 활발해요.'
+                ],
+                careTip: '수유 후 반드시 5~10분간 세워서 트림을 시키고, 속싸개로 감싸주면 모로 반사로 깨는 것을 줄일 수 있어요.'
+            },
+            {
+                id: 'stage_1_2m',
+                minDays: 31,
+                maxDays: 60,
+                badge: '생후 1~2개월 (D+31~60)',
+                title: '사회적 미소를 짓고 "아~ 우~" 옹알이를 시작해요!',
+                singleFeed: '120~160ml',
+                recSingleMl: 140,
+                dailyFeed: '720~960ml',
+                sleepHours: '15~17시간',
+                behaviors: [
+                    '엄마 아빠와 눈을 맞추며 환하게 웃는 사회적 미소가 나타나요.',
+                    '목청을 가다듬듯 "아~", "우~" 모음 옹알이를 시작해요.',
+                    '엎드려 놓으면 고개를 45도 정도 잠깐씩 들 수 있어요.'
+                ],
+                careTip: '생후 2개월(D+60 무렵) 국가 필수 예방접종(DTaP, 폴리오, 폐렴구균, 로타바이러스) 일정을 미리 확인하세요.'
+            },
+            {
+                id: 'stage_2_4m',
+                minDays: 61,
+                maxDays: 120,
+                badge: '생후 3~4개월 (D+61~120)',
+                title: '목을 가누기 시작하고 손을 입으로 가져가 빨아요!',
+                singleFeed: '150~200ml',
+                recSingleMl: 180,
+                dailyFeed: '800~1000ml',
+                sleepHours: '14~16시간',
+                behaviors: [
+                    '목을 90도 가까이 안정적으로 가누고 소리 나는 쪽으로 고개를 돌려요.',
+                    '자기 손을 발견해 쳐다보고 주먹을 입에 넣어 빨기 시작해요.',
+                    '수유 간격이 3.5~4시간으로 늘어나고 밤잠 패턴이 잡히기 시작해요.'
+                ],
+                careTip: '깨어 있을 때 하루 2~3회, 3~5분씩 터미타임(엎드려 놀기)을 해주면 목과 허리 근력이 쑥쑥 자라요.'
+            },
+            {
+                id: 'stage_4_6m',
+                minDays: 121,
+                maxDays: 180,
+                badge: '생후 5~6개월 (D+121~180)',
+                title: '뒤집기를 성공하고 초기 이유식을 준비해요!',
+                singleFeed: '180~220ml',
+                recSingleMl: 200,
+                dailyFeed: '850~1000ml',
+                sleepHours: '13~15시간',
+                behaviors: [
+                    '몸을 뒤집고 되집으며 옹알이 소리가 크고 다양해져요.',
+                    '어른이 먹는 음식을 뚫어지게 쳐다보며 입맛을 다시기도 해요.',
+                    '장난감을 한 손에서 다른 손으로 옮겨 잡을 수 있어요.'
+                ],
+                careTip: '침대나 소파에서 뒤집어 떨어지지 않도록 낙상 안전에 특히 유의하고, 초기 쌀미음 이유식을 시작해보세요.'
+            },
+            {
+                id: 'stage_6_12m',
+                minDays: 181,
+                maxDays: 365,
+                badge: '생후 7~12개월 (D+181~365)',
+                title: '혼자 앉고 기어다니며 낯가림과 애착이 깊어져요!',
+                singleFeed: '200~240ml',
+                recSingleMl: 220,
+                dailyFeed: '600~850ml + 이유식',
+                sleepHours: '12~14시간',
+                behaviors: [
+                    '허리를 펴고 혼자 앉아 놀며 배밀이·네발기기를 시작해요.',
+                    '"엄마", "맘마" 같은 의미 있는 첫 단어를 말하기 시작해요.',
+                    '엄마와 떨어지면 불안해하는 분리불안과 낯가림이 나타나요.'
+                ],
+                careTip: '기어다니기 시작하면 콘센트 안전커버, 모서리 보호대, 작은 물건 치우기 등 집안 안전 점검을 꼭 해주세요.'
+            }
+        ];
+
+        // ==========================================
+        // 2. 지역별 좌표 및 D+ 시기별 육아 지원정보 데이터베이스
+        // ==========================================
+        const REGION_DATABASE = {
+            gangwon_hoengseong: {
+                fullName: '강원특별자치도 횡성군',
+                shortName: '강원 횡성군',
+                lat: 37.4918,
+                lon: 127.9849,
+                programs: [
+                    {
+                        minDays: 0, maxDays: 90,
+                        tag: '출산·신생아 지원',
+                        title: '횡성군 출산장려금 & 산후관리비 200만원 지원',
+                        descByOrder: {
+                            1: '첫째아 출산장려금 100만원 + 산후관리비 200만원 + 첫만남이용권 200만원 지원 (행복출산 원스톱 신청)',
+                            2: '둘째아 출산장려금 200만원 + 산후관리비 200만원 + 첫만남이용권 300만원 지원',
+                            3: '셋째 이상 출산장려금 1,080만원(분할) + 산후관리비 200만원 + 첫만남이용권 300만원 지원'
+                        },
+                        where: '읍·면 행정복지센터 / 정부24 행복출산',
+                        url: 'https://www.gov.kr'
+                    },
+                    {
+                        minDays: 0, maxDays: 365,
+                        tag: '무료 대여·물품',
+                        title: '횡성군 보건소 출산·육아용품 무료 대여 및 축하용품',
+                        desc: '유축기, 아기침대, 바운서, 보행기 등 육아용품 무료 대여 및 횡성군 출산축하용품 세트 제공',
+                        where: '횡성군 보건소 모자보건실 (033-340-5634)',
+                        url: 'https://www.hsg.go.kr/health.web'
+                    },
+                    {
+                        minDays: 30, maxDays: 365,
+                        tag: '부모·아기 프로그램',
+                        title: '횡성군 가족센터 오감발달 놀이 & 공동육아나눔터',
+                        desc: '월령별 오감놀이, 베이비 마사지, 공동육아나눔터 품앗이 및 장난감 대여 프로그램 상시 모집',
+                        where: '횡성군 가족센터 / 공동육아나눔터',
+                        url: 'https://hoengseong.familynet.or.kr'
+                    },
+                    {
+                        minDays: 0, maxDays: 365,
+                        tag: '월 정기 수당',
+                        title: '부모급여(0세 월 100만원) + 아동수당(월 10만원)',
+                        desc: '생후 0~11개월 부모급여 월 100만원 + 만 8세 미만 아동수당 월 10만원 매월 지급',
+                        where: '복지로 온라인 / 읍·면 행정복지센터',
+                        url: 'https://www.bokjiro.go.kr'
+                    },
+                    {
+                        minDays: 330, maxDays: 1460,
+                        tag: '강원 특화 수당',
+                        title: '강원특별자치도 육아기본수당 (만 1~3세 월 50만원)',
+                        desc: '생후 12개월부터 47개월까지 강원특별자치도 거주 영유아 대상 월 50만원 추가 지급',
+                        where: '우리도(강원) / 읍·면 행정복지센터',
+                        url: 'https://www.bokjiro.go.kr'
+                    }
+                ]
+            },
+            gangwon_chuncheon: {
+                fullName: '강원특별자치도 춘천시', shortName: '강원 춘천시', lat: 37.8813, lon: 127.7298,
+                programs: [
+                    { minDays: 0, maxDays: 180, tag: '출산·산후지원', title: '춘천시 출산장려금 및 산후건강관리비 지원', desc: '첫만남이용권(200~300만원) + 부모급여(월 100만원) + 산모·신생아 건강관리 본인부담금 지원', where: '춘천시 보건소 / 행정복지센터', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '춘천시 육아종합지원센터 영아 오감놀이 & 장난감도서관', desc: '생후 개월별 부모-자녀 체험 프로그램 및 장난감·육아용품 대여 서비스', where: '춘천시 육아종합지원센터', url: 'https://ccicare.or.kr' },
+                    { minDays: 330, maxDays: 1460, tag: '강원 특화 수당', title: '강원 육아기본수당 (12~47개월 월 50만원)', desc: '생후 12개월 도달 시부터 월 50만원 지급', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' }
+                ]
+            },
+            gangwon_wonju: {
+                fullName: '강원특별자치도 원주시', shortName: '강원 원주시', lat: 37.3422, lon: 127.9202,
+                programs: [
+                    { minDays: 0, maxDays: 180, tag: '출산·산후지원', title: '원주시 출산축하금 & 산모·신생아 건강관리 지원', desc: '첫만남이용권 + 부모급여(0세 월 100만원) + 원주시 출산축하용품 지원', where: '원주시 보건소 / 행정복지센터', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '원주시 공동육아나눔터 & 영아 발달놀이 프로그램', desc: '월령별 오감촉감놀이, 베이비마사지 및 장난감 대여', where: '원주시 가족센터 / 육아종합지원센터', url: 'https://wonju.childcare.go.kr' },
+                    { minDays: 330, maxDays: 1460, tag: '강원 특화 수당', title: '강원 육아기본수당 (12~47개월 월 50만원)', desc: '생후 12~47개월 영유아 대상 월 50만원 육아기본수당 지원', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' }
+                ]
+            },
+            gangwon_gangneung: {
+                fullName: '강원특별자치도 강릉시', shortName: '강원 강릉시', lat: 37.7519, lon: 128.8761,
+                programs: [
+                    { minDays: 0, maxDays: 180, tag: '출산·산후지원', title: '강릉시 출산장려금 및 산후관리 지원사업', desc: '첫만남이용권 + 부모급여(월 100만원) + 강릉시 출산장려금 지원', where: '강릉시 보건소 / 행정복지센터', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '강릉시 육아종합지원센터 오감놀이 & 장난감도서관', desc: '영아기 애착형성 프로그램 및 출산·육아용품 대여 사업', where: '강릉시 육아종합지원센터', url: 'https://gnicare.or.kr' }
+                ]
+            },
+            seoul: {
+                fullName: '서울특별시', shortName: '서울특별시', lat: 37.5665, lon: 126.9780,
+                programs: [
+                    { minDays: 0, maxDays: 180, tag: '서울 특화 지원', title: '서울시 산후조리경비 100만원 & 서울엄마아빠택시', desc: '출산 산모 100만원 바우처 + 카시트 구비 서울엄마아빠택시 이용권(10만원)', where: '탄생육아 몽땅정보통', url: 'https://seoul-agi.seoul.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '서울형 키즈카페 & 자치구 육아종합지원센터 오감놀이', desc: '월령별 부모-아기 놀이교실, 장난감도서관 무료 대여', where: '탄생육아 몽땅정보통', url: 'https://seoul-agi.seoul.go.kr' }
+                ]
+            },
+            gyeonggi: {
+                fullName: '경기도', shortName: '경기도', lat: 37.2636, lon: 127.0286,
+                programs: [
+                    { minDays: 0, maxDays: 180, tag: '경기 특화 지원', title: '경기도 산후조리비 50만원 & 첫만남이용권·부모급여', desc: '경기도 출생아 가정 산후조리비 50만원 지역화폐 지급 + 부모급여(월 100만원)', where: '경기민원24 / 행정복지센터', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '경기 아이사랑놀이터 & 시·군 육아종합지원센터', desc: '영유아 자유놀이실, 오감발달 프로그램 및 장난감·백일상 무료 대여', where: '경기도 육아종합지원센터', url: 'https://gg.childcare.go.kr' }
+                ]
+            },
+            incheon: {
+                fullName: '인천광역시', shortName: '인천광역시', lat: 37.4563, lon: 126.7052,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '인천 특화 지원', title: '인천형 출생정책 (1억 플러스 아이드림) & 천사지원금', desc: '첫만남이용권 + 부모급여 + 만 1세부터 매년 120만원 천사지원금 연계 지원', where: '정부24 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '인천 육아종합지원센터 영아 놀이교실 & 장난감 대여', desc: '개월별 촉감놀이, 부모양육 코칭 및 육아용품 대여', where: '인천 육아종합지원센터', url: 'https://ic.childcare.go.kr' }
+                ]
+            },
+            busan: {
+                fullName: '부산광역시', shortName: '부산광역시', lat: 35.1796, lon: 129.0756,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '부산 특화 지원', title: '부산 출산지원금 & 산후조리경비 지원사업', desc: '첫만남이용권 + 부모급여(월 100만원) + 둘째 이상 출산지원금 지원', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '부산 육아종합지원센터 오감놀이 & 장난감도서관', desc: '영아기 애착놀이 및 구·군 육아나눔터 프로그램', where: '부산 육아종합지원센터', url: 'https://busan.childcare.go.kr' }
+                ]
+            },
+            daegu: {
+                fullName: '대구광역시', shortName: '대구광역시', lat: 35.8714, lon: 128.6014,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '출산·양육 지원', title: '대구시 출산축하금 및 첫만남이용권·부모급여', desc: '0세 부모급여 월 100만원 + 둘째 이상 출생축하금 지원', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '대구 육아종합지원센터 영유아 체험실 및 부모교육', desc: '월령별 오감발달 프로그램 및 장난감 대여', where: '대구 육아종합지원센터', url: 'https://daegu.childcare.go.kr' }
+                ]
+            },
+            daejeon: {
+                fullName: '대전광역시', shortName: '대전광역시', lat: 36.3504, lon: 127.3845,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '대전 특화 지원', title: '대전형 양육기본수당(월 30만원) & 부모급여', desc: '0~2세 대전형 양육기본수당 + 부모급여(0세 월 100만원) 지원', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '대전 육아종합지원센터 오감놀이 & 장난감도서관', desc: '영아기 발달 놀이 프로그램 및 육아용품 대여', where: '대전 육아종합지원센터', url: 'https://daejeon.childcare.go.kr' }
+                ]
+            },
+            gwangju: {
+                fullName: '광주광역시', shortName: '광주광역시', lat: 35.1595, lon: 126.8526,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '광주 특화 지원', title: '광주 출생육아수당 & 산모·신생아 건강관리 지원', desc: '출생아 1인당 출생육아수당 + 부모급여 + 첫만남이용권 지원', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '광주 아이키움 플랫폼 & 육아종합지원센터', desc: '월령별 부모-자녀 프로그램 및 장난감 대여', where: '광주 아이키움', url: 'https://gwangju.childcare.go.kr' }
+                ]
+            },
+            ulsan: {
+                fullName: '울산광역시', shortName: '울산광역시', lat: 35.5384, lon: 129.3114,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '울산 특화 지원', title: '울산 출산축하금 & 산후조리비 지원사업', desc: '첫만남이용권 + 부모급여 + 울산시 출산축하금 및 산후조리비 지원', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '울산 육아종합지원센터 오감발달 & 장난감대여', desc: '영아기 애착형성 놀이 및 시간제 보육', where: '울산 육아종합지원센터', url: 'https://ulsan.childcare.go.kr' }
+                ]
+            },
+            sejong: {
+                fullName: '세종특별자치시', shortName: '세종특별자치시', lat: 36.4800, lon: 127.2890,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '세종 특화 지원', title: '세종시 출산축하금 120만원 & 부모급여 지원', desc: '출생아 1인당 120만원 출산축하금 + 첫만남이용권 + 부모급여 월 100만원', where: '행복출산 원스톱 / 복지로', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '세종 공동육아나눔터 & 육아종합지원센터', desc: '월령별 오감놀이, 부모양육 코칭 및 장난감도서관', where: '세종 육아종합지원센터', url: 'https://sejong.childcare.go.kr' }
+                ]
+            },
+            chungbuk: {
+                fullName: '충청북도', shortName: '충청북도', lat: 36.6357, lon: 127.4917,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '충북 특화 지원', title: '충북 출산육아수당 (총 1,000만원 분할) & 부모급여', desc: '충북도내 출생아 대상 0~4세 출산육아수당 + 부모급여(월 100만원)', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '충북 육아종합지원센터 영아 오감놀이 & 장난감 대여', desc: '시·군 센터별 부모-자녀 체험 프로그램 및 육아용품 대여', where: '충북 육아종합지원센터', url: 'https://cb.childcare.go.kr' }
+                ]
+            },
+            chungnam: {
+                fullName: '충청남도', shortName: '충청남도', lat: 36.6588, lon: 126.6728,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '출산·양육 지원', title: '충남 행복키움수당 & 시·군 출산장려금 지원', desc: '부모급여(0세 월 100만원) + 첫만남이용권 + 충남 행복키움수당', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '충남 육아종합지원센터 아이키움뜰 프로그램', desc: '월령별 오감발달, 부모교육 및 장난감·백일상 대여', where: '충남 육아종합지원센터', url: 'https://cn.childcare.go.kr' }
+                ]
+            },
+            jeonbuk: {
+                fullName: '전북특별자치도', shortName: '전북특별자치도', lat: 35.8203, lon: 127.1088,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '출산·양육 지원', title: '전북 시·군 출산장려금 & 산후건강관리 지원', desc: '첫만남이용권 + 부모급여(0세 월 100만원) + 시·군별 출산장려금', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '전북 육아종합지원센터 영아 놀이교실 & 장난감도서관', desc: '개월별 오감놀이 및 찾아가는 장난감 대여', where: '전북 육아종합지원센터', url: 'https://jb.childcare.go.kr' }
+                ]
+            },
+            jeonnam: {
+                fullName: '전라남도', shortName: '전라남도', lat: 34.8161, lon: 126.4629,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '전남 특화 지원', title: '전남 출생기본수당(월 20만원) & 신생아 양육비', desc: '전남 출생아 대상 출생기본수당 + 첫만남이용권 + 시·군 신생아 양육비', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '전남 육아종합지원센터 오감놀이 & 장난감도서관', desc: '월령별 부모-아기 체험 프로그램 및 육아용품 대여', where: '전남 육아종합지원센터', url: 'https://jn.childcare.go.kr' }
+                ]
+            },
+            gyeongbuk: {
+                fullName: '경상북도', shortName: '경상북도', lat: 36.5760, lon: 128.5056,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '경북 특화 지원', title: '경북 출산축하쿠폰 & 시·군 출산장려금 지원', desc: '첫만남이용권 + 부모급여(0세 월 100만원) + 경북 출산축하쿠폰 지원', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '경북 육아종합지원센터 영아 발달놀이 & 장난감 대여', desc: '개월별 오감놀이, 부모교육 및 공동육아나눔터', where: '경북 육아종합지원센터', url: 'https://gb.childcare.go.kr' }
+                ]
+            },
+            gyeongnam: {
+                fullName: '경상남도', shortName: '경상남도', lat: 35.2383, lon: 128.6922,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '출산·양육 지원', title: '경남 첫만남이용권·부모급여 & 시·군 출산장려금', desc: '0세 부모급여 월 100만원 + 첫만남이용권(200~300만원) + 시군별 출산축하금', where: '행정복지센터 / 복지로', url: 'https://www.bokjiro.go.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '경남 육아종합지원센터 오감촉감놀이 & 장난감도서관', desc: '영아기 애착형성 프로그램 및 출산·육아용품 대여', where: '경남 육아종합지원센터', url: 'https://gn.childcare.go.kr' }
+                ]
+            },
+            jeju: {
+                fullName: '제주특별자치도', shortName: '제주특별자치도', lat: 33.4996, lon: 126.5312,
+                programs: [
+                    { minDays: 0, maxDays: 365, tag: '제주 특화 지원', title: '제주 육아지원금 (첫째 500만원 / 둘째 이상 1,000만원)', desc: '제주 출생아 대상 육아지원금 + 첫만남이용권 + 부모급여(0세 월 100만원)', where: '행정복지센터 / 정부24', url: 'https://www.gov.kr' },
+                    { minDays: 30, maxDays: 365, tag: '육아 프로그램', title: '제주 육아종합지원센터 수눌음육아나눔터 & 오감놀이', desc: '월령별 영아 놀이프로그램 및 장난감·육아용품 무료 대여', where: '제주 육아종합지원센터', url: 'https://jeju.childcare.go.kr' }
+                ]
+            }
+        };
+
+        // ==========================================
+        // 3. 앱 상태 & 안전한 스토리지 헬퍼
+        // ==========================================
+        const STORAGE_KEYS = {
+            PROFILE: 'bebelog_profile_v3',
+            RECORDS: 'bebelog_records_v3',
+            ACTIVE_SLEEP: 'bebelog_active_sleep_v3',
+            SETTINGS: 'bebelog_settings_v3',
+            LOCATION: 'bebelog_location_v3'
+        };
+
+        function getDefaultBirthDate(daysAgo) {
+            const d = new Date();
+            d.setDate(d.getDate() - daysAgo);
+            return formatDateInput(d);
+        }
+
+        function formatDateInput(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        let profile = {
+            name: '우리 아기',
+            birthDate: getDefaultBirthDate(45),
+            birthOrder: 1
+        };
+
+        let settings = {
+            nightMode: false,
+            brightness: 75,
+            layoutMode: 'auto', // 'auto' | 'landscape' | 'portrait'
+            fontSizeLevel: 1,   // 0: 보통(1.0), 1: 크게(1.22), 2: 특대(1.45)
+            cinemaFullscreen: false,
+            ttsEnabled: true
+        };
+
+        // ==========================================
+        // 5. 상시전원, 글자크기 3단계 확대, 꽉찬화면, 야간모드, 가로/세로 전환
+        // ==========================================
+        function toggleFontSize() {
+            settings.fontSizeLevel = ((Number(settings.fontSizeLevel) || 0) + 1) % 3;
+            saveState();
+            applyThemeAndDisplay();
+            const labels = ['보통 글씨 (100%)', '큰 글씨 (122%)', '특대 글씨 (145%)'];
+            showToast(`🔍 글자 크기: ${labels[settings.fontSizeLevel]} 적용 완료!`, 'info');
+        }
+
+        async function toggleFullScreenMode() {
+            const docEl = document.documentElement;
+            const isNativeFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+
+            // 이미 전체화면 또는 시네마틱 꽉찬화면이 켜져 있으면 해제
+            if (isNativeFs || settings.cinemaFullscreen) {
+                if (isNativeFs) {
+                    try {
+                        if (document.exitFullscreen) await document.exitFullscreen();
+                        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+                        else if (document.msExitFullscreen) document.msExitFullscreen();
+                    } catch (e) {}
+                }
+                settings.cinemaFullscreen = false;
+                saveState();
+                applyThemeAndDisplay();
+                document.getElementById('ios-fullscreen-banner').classList.add('hidden');
+                showToast('기본 화면 크기로 복귀했습니다.', 'info');
+                return;
+            }
+
+            // 전체화면 진입 시도 (표준 Fullscreen API + Webkit 접두사)
+            let nativeEntered = false;
+            try {
+                if (docEl.requestFullscreen) {
+                    await docEl.requestFullscreen();
+                    nativeEntered = true;
+                } else if (docEl.webkitRequestFullscreen) {
+                    docEl.webkitRequestFullscreen();
+                    nativeEntered = true;
+                } else if (docEl.msRequestFullscreen) {
+                    docEl.msRequestFullscreen();
+                    nativeEntered = true;
+                }
+            } catch (e) {
+                nativeEntered = false;
+            }
+
+            // 시네마틱 꽉찬화면(좌우·상하 여백 최소화 및 콘텐츠 최대 확장) 활성화
+            settings.cinemaFullscreen = true;
+            saveState();
+            applyThemeAndDisplay();
+
+            // 주소창 자동 스크롤 숨김 시도
+            try { window.scrollTo(0, 1); } catch (e) {}
+
+            if (nativeEntered) {
+                showToast('⛶ 100% 꽉찬화면(전체화면) 모드로 전환되었습니다!', 'info');
+            } else {
+                // iOS Safari / 인앱 브라우저 등 API 제한 환경에서는 상단 안내 배너 + 토스트로 친절 안내
+                document.getElementById('ios-fullscreen-banner').classList.remove('hidden');
+                showToast('📱 시네마틱 꽉찬화면 적용! 아이폰은 공유(□↑)→홈 화면에 추가로 100% 전체화면이 됩니다.', 'info');
+            }
+        }
+
+        function dismissIosFullscreenBanner() {
+            document.getElementById('ios-fullscreen-banner').classList.add('hidden');
+        }
+
+        // 브라우저 뒤로가기/ESC로 시스템 전체화면이 해제될 때 UI 동기화
+        ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach(evt => {
+            document.addEventListener(evt, () => {
+                const isNativeFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+                if (!isNativeFs && settings.cinemaFullscreen) {
+                    settings.cinemaFullscreen = false;
+                    saveState();
+                    applyThemeAndDisplay();
+                } else if (isNativeFs) {
+                    settings.cinemaFullscreen = true;
+                    applyThemeAndDisplay();
+                }
+            });
+        });
+
+        function toggleOrientation() {
+            const order = ['auto', 'landscape', 'portrait'];
+            const nextIdx = (order.indexOf(settings.layoutMode || 'auto') + 1) % order.length;
+            settings.layoutMode = order[nextIdx];
+            saveState();
+            applyThemeAndDisplay();
+            const names = {
+                auto: '자동 비율 (화면 방향 맞춤)',
+                landscape: '가로 2단 분할 비율 고정',
+                portrait: '세로 1열 전체폭 비율 고정'
+            };
+            showToast(`🔄 ${names[settings.layoutMode]}`, 'info');
+        }
+
+        function applyThemeAndDisplay() {
+            const htmlEl = document.documentElement;
+            const bodyEl = document.body;
+
+            if (settings.nightMode) htmlEl.classList.add('dark');
+            else htmlEl.classList.remove('dark');
+
+            // 글자 크기 3단계 적용 (보통 1.0 / 크게 1.22 / 특대 1.45)
+            htmlEl.classList.remove('large-text', 'extra-large-text');
+            const fontLabel = document.getElementById('font-size-label');
+            const fontBtn = document.getElementById('font-size-btn');
+            if (settings.fontSizeLevel === 1) {
+                htmlEl.classList.add('large-text');
+                if (fontLabel) fontLabel.textContent = '가+ 크게';
+                if (fontBtn) fontBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-rose-600 border-rose-600 text-white shrink-0';
+            } else if (settings.fontSizeLevel === 2) {
+                htmlEl.classList.add('extra-large-text');
+                if (fontLabel) fontLabel.textContent = '가++ 특대';
+                if (fontBtn) fontBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-rose-700 border-rose-700 text-white shrink-0';
+            } else {
+                if (fontLabel) fontLabel.textContent = '가 보통';
+                if (fontBtn) fontBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-slate-100 dark:bg-night-elevated border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 shrink-0';
+            }
+
+            // 꽉찬화면(전체화면 & 시네마틱 확장) 상태 반영
+            const fsBtn = document.getElementById('fullscreen-btn');
+            const fsIcon = document.getElementById('fullscreen-icon');
+            const fsLabel = document.getElementById('fullscreen-label');
+            const isNativeFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+            const isFsActive = isNativeFs || Boolean(settings.cinemaFullscreen);
+
+            if (isFsActive) {
+                bodyEl.classList.add('cinema-fullscreen');
+                if (fsBtn) fsBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-blue-600 border-blue-600 text-white shrink-0';
+                if (fsIcon) fsIcon.className = 'ph-bold ph-corners-in text-sm';
+                if (fsLabel) fsLabel.textContent = '화면축소';
+            } else {
+                bodyEl.classList.remove('cinema-fullscreen');
+                if (fsBtn) fsBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition active:scale-95 bg-slate-100 dark:bg-night-elevated border-slate-300 dark:border-night-border text-slate-800 dark:text-slate-200 shrink-0';
+                if (fsIcon) fsIcon.className = 'ph-bold ph-corners-out text-sm';
+                if (fsLabel) fsLabel.textContent = '꽉찬화면';
+            }
+
+            // 가로/세로 비율 모드 적용
+            bodyEl.classList.remove('force-landscape', 'force-portrait');
+            const orientLabel = document.getElementById('orientation-label');
+            if (settings.layoutMode === 'landscape') {
+                bodyEl.classList.add('force-landscape');
+                if (orientLabel) orientLabel.textContent = '가로2단';
+            } else if (settings.layoutMode === 'portrait') {
+                bodyEl.classList.add('force-portrait');
+                if (orientLabel) orientLabel.textContent = '세로1열';
+            } else {
+                if (orientLabel) orientLabel.textContent = '자동비율';
+            }
+
+            const icon = document.getElementById('nightmode-icon');
+            const label = document.getElementById('nightmode-label');
+            const dimmerBar = document.getElementById('dimmer-control-bar');
+            const metaTheme = document.getElementById('meta-theme-color');
+
+            if (settings.nightMode) {
+                icon.className = 'ph-fill ph-moon-stars text-sm text-amber-300';
+                label.textContent = '어둡게';
+                dimmerBar.classList.remove('hidden');
+                metaTheme.setAttribute('content', '#0F131B');
+                adjustScreenDimmer(settings.brightness);
+            } else {
+                icon.className = 'ph-fill ph-sun text-sm text-amber-600';
+                label.textContent = '밝게';
+                dimmerBar.classList.add('hidden');
+                metaTheme.setAttribute('content', '#F8FAFC');
+                document.getElementById('night-dimmer-overlay').style.opacity = '0';
+            }
+        }
+
+        function updateTtsButtonUI() {
+            const btn = document.getElementById('tts-toggle-btn');
+            const icon = document.getElementById('tts-icon');
+            const label = document.getElementById('tts-btn-text');
+            if (!btn) return;
+            if (settings.ttsEnabled) {
+                btn.className = 'px-2.5 py-2 rounded-full text-xs font-black flex items-center gap-1 transition active:scale-95 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40';
+                icon.className = 'ph-fill ph-speaker-high text-sm';
+                label.textContent = '음성답변 ON';
+            } else {
+                btn.className = 'px-2.5 py-2 rounded-full text-xs font-black flex items-center gap-1 transition active:scale-95 bg-slate-200 dark:bg-night-elevated text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-night-border';
+                icon.className = 'ph-fill ph-speaker-slash text-sm';
+                label.textContent = '음성답변 OFF';
+            }
+        }
+
+        function safeStorageSet(key, value) {
+            try {
+                if (window.localStorage) localStorage.setItem(key, value);
+            } catch (e) {}
+        }
+
+        function safeStorageRemove(key) {
+            try {
+                if (window.localStorage) localStorage.removeItem(key);
+            } catch (e) {}
+        }
+
+        function loadState() {
+            try {
+                const p = safeStorageGet(STORAGE_KEYS.PROFILE);
+                if (p) profile = { ...profile, ...JSON.parse(p) };
+
+                const r = safeStorageGet(STORAGE_KEYS.RECORDS);
+                if (r) records = JSON.parse(r);
+
+                const s = safeStorageGet(STORAGE_KEYS.ACTIVE_SLEEP);
+                if (s) activeSleepStart = s;
+
+                const st = safeStorageGet(STORAGE_KEYS.SETTINGS);
+                if (st) settings = { ...settings, ...JSON.parse(st) };
+
+                const loc = safeStorageGet(STORAGE_KEYS.LOCATION);
+                if (loc) locationState = { ...locationState, ...JSON.parse(loc) };
+            } catch (e) {
+                // 손상된 로컬 데이터 무시하고 기본값 사용
+            }
+        }
+
+        function saveState() {
+            try {
+                safeStorageSet(STORAGE_KEYS.PROFILE, JSON.stringify(profile));
+                safeStorageSet(STORAGE_KEYS.RECORDS, JSON.stringify(records));
+                safeStorageSet(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+                safeStorageSet(STORAGE_KEYS.LOCATION, JSON.stringify(locationState));
+                if (activeSleepStart) {
+                    safeStorageSet(STORAGE_KEYS.ACTIVE_SLEEP, activeSleepStart);
+                } else {
+                    safeStorageRemove(STORAGE_KEYS.ACTIVE_SLEEP);
+                }
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 4. 실시간 디지털 시계 & 날씨·지역 지원정보
+        // ==========================================
+        function updateLiveClock() {
+            const now = new Date();
+            const days = ['일', '월', '화', '수', '목', '금', '토'];
+            const y = now.getFullYear();
+            const m = now.getMonth() + 1;
+            const d = now.getDate();
+            const dayName = days[now.getDay()];
+
+            const hours24 = now.getHours();
+            const ampm = hours24 < 12 ? '오전' : '오후';
+            const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+            const hh = String(hours12).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+
+            document.getElementById('live-date-text').textContent = `${y}년 ${m}월 ${d}일 (${dayName})`;
+            document.getElementById('live-ampm-text').textContent = ampm;
+            document.getElementById('live-time-text').textContent = `${hh}:${mm}`;
+            document.getElementById('live-sec-text').textContent = `:${ss}`;
+        }
+
+        async function fetchRealWeather(lat, lon) {
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code&timezone=auto`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('Weather fetch failed');
+                const data = await res.json();
+                const current = data.current;
+
+                const temp = Math.round(current.temperature_2m);
+                const humidity = Math.round(current.relative_humidity_2m);
+                const code = current.weather_code;
+                const info = getWeatherCodeInfo(code, temp, humidity);
+
+                document.getElementById('weather-icon').textContent = info.icon;
+                document.getElementById('weather-temp').textContent = `${temp}°C`;
+                document.getElementById('weather-desc').textContent = info.desc;
+                document.getElementById('weather-humidity').textContent = `습도 ${humidity}%`;
+                document.getElementById('weather-outing-tip').textContent = info.tip;
+            } catch (e) {
+                document.getElementById('weather-icon').textContent = '⛅';
+                document.getElementById('weather-temp').textContent = '2°C';
+                document.getElementById('weather-desc').textContent = '맑음';
+                document.getElementById('weather-humidity').textContent = '습도 45%';
+                document.getElementById('weather-outing-tip').textContent = '실내 적정습도 40~60% 유지해요';
+            }
+        }
+
+        function getWeatherCodeInfo(code, temp, humidity) {
+            let icon = '☀️', desc = '맑음';
+            if (code === 0) { icon = '☀️'; desc = '맑음'; }
+            else if (code <= 3) { icon = '⛅'; desc = '구름조금'; }
+            else if (code <= 48) { icon = '🌫️'; desc = '안개'; }
+            else if (code <= 67) { icon = '🌧️'; desc = '비'; }
+            else if (code <= 77) { icon = '❄️'; desc = '눈'; }
+            else if (code <= 82) { icon = '🌦️'; desc = '소나기'; }
+            else { icon = '⛈️'; desc = '뇌우'; }
+
+            let tip = '산책하기 좋은 날씨예요 🌿';
+            if (temp <= 5) tip = '쌀쌀해요! 외출 시 겉싸개·방한복 필수 🧣';
+            else if (temp >= 28) tip = '더운 날씨! 수분 보충과 통풍에 신경써주세요 💧';
+            else if (humidity < 40) tip = '건조해요! 아기 방 가습기 가동을 추천해요 💦';
+            else if (code >= 51) tip = '비·눈 소식! 오늘은 실내 오감놀이를 추천해요 🏠';
+
+            return { icon, desc, tip };
+        }
+
+        function requestGpsLocation(closeAfter = false) {
+            try {
+                if (!('geolocation' in navigator)) {
+                    showToast('이 환경에서는 GPS 위치가 제한되어 [지역변경]에서 직접 선택할 수 있어요.', 'warn');
+                    return;
+                }
+
+                showToast('📍 현재 GPS 위치를 확인하고 있습니다...', 'info');
+                navigator.geolocation.getCurrentPosition(
+                    async (pos) => {
+                        const lat = pos.coords.latitude;
+                        const lon = pos.coords.longitude;
+
+                        let nearestKey = 'gangwon_hoengseong';
+                        let minDist = Infinity;
+                        for (const [key, reg] of Object.entries(REGION_DATABASE)) {
+                            const d = Math.hypot(reg.lat - lat, reg.lon - lon);
+                            if (d < minDist) {
+                                minDist = d;
+                                nearestKey = key;
+                            }
+                        }
+
+                        const matchedReg = REGION_DATABASE[nearestKey];
+                        let detectedFull = matchedReg.fullName;
+                        let detectedShort = matchedReg.shortName;
+
+                        try {
+                            const geoRes = await fetch(`https://api.bigdatacloud.net/v1/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ko`);
+                            if (geoRes.ok) {
+                                const geoData = await geoRes.json();
+                                const city = geoData.city || geoData.locality || '';
+                                const prin = geoData.principalSubdivision || '';
+                                if (city || prin) {
+                                    detectedFull = `${prin} ${city}`.trim();
+                                    detectedShort = city || prin;
+                                }
+                            }
+                        } catch (e) {}
+
+                        locationState = {
+                            regionKey: nearestKey,
+                            customLabel: detectedFull,
+                            shortLabel: detectedShort,
+                            lat,
+                            lon,
+                            isGpsDetected: true
+                        };
+                        saveState();
+                        renderLocationAndPrograms();
+                        fetchRealWeather(lat, lon);
+                        if (closeAfter) closeModal('location-modal');
+                        showToast(`📍 위치 확인 완료: ${detectedFull}`, 'info');
+                    },
+                    () => {
+                        showToast('위치 권한이 차단되었어요. [지역변경]에서 시·군을 선택해주세요.', 'warn');
+                    },
+                    { enableHighAccuracy: false, timeout: 7000 }
+                );
+            } catch (e) {
+                showToast('위치 확인 중 제한이 발생했습니다. 지역을 직접 선택해주세요.', 'warn');
+            }
+        }
+
+        function saveSelectedRegion() {
+            const key = document.getElementById('select-region-preset').value;
+            const reg = REGION_DATABASE[key] || REGION_DATABASE.gangwon_hoengseong;
+            locationState = {
+                regionKey: key,
+                customLabel: reg.fullName,
+                shortLabel: reg.shortName,
+                lat: reg.lat,
+                lon: reg.lon,
+                isGpsDetected: false
+            };
+            saveState();
+            renderLocationAndPrograms();
+            fetchRealWeather(reg.lat, reg.lon);
+            closeModal('location-modal');
+            showToast(`📍 지역이 [${reg.fullName}]으로 설정되었습니다.`, 'info');
+        }
+
+        function renderLocationAndPrograms() {
+            const reg = REGION_DATABASE[locationState.regionKey] || REGION_DATABASE.gangwon_hoengseong;
+            const dDays = calculateDDay();
+            const order = Number(profile.birthOrder || 1);
+            const orderText = order === 1 ? '첫째아' : (order === 2 ? '둘째아' : '셋째 이상');
+
+            document.getElementById('header-region-label').textContent = locationState.shortLabel || reg.shortName;
+            document.getElementById('local-region-badge').textContent = locationState.customLabel || reg.fullName;
+            document.getElementById('local-stage-summary').textContent = `D+${dDays} (${orderText}) 맞춤`;
+
+            const gpsChip = document.getElementById('gps-status-chip');
+            if (locationState.isGpsDetected) {
+                gpsChip.textContent = 'GPS 연동';
+                gpsChip.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 shrink-0';
+            } else {
+                gpsChip.textContent = '지역선택';
+                gpsChip.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-white dark:bg-night-card text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800 shrink-0';
+            }
+
+            const sortedPrograms = [...reg.programs].sort((a, b) => {
+                const aMatch = (dDays >= a.minDays && dDays <= a.maxDays) ? 0 : 1;
+                const bMatch = (dDays >= b.minDays && dDays <= b.maxDays) ? 0 : 1;
+                return aMatch - bMatch;
+            });
+
+            const listEl = document.getElementById('local-programs-list');
+            listEl.innerHTML = sortedPrograms.map(prog => {
+                const isNowEligible = dDays >= prog.minDays && dDays <= prog.maxDays;
+                const descText = prog.descByOrder ? (prog.descByOrder[order] || prog.descByOrder[1]) : prog.desc;
+
+                return `
+                    <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 ${isNowEligible ? 'border-blue-400/80 dark:border-blue-800' : 'border-slate-200 dark:border-night-border'}">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="px-2 py-0.5 rounded-lg text-xs font-black ${isNowEligible ? 'bg-blue-600 text-white' : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'}">
+                                    ${isNowEligible ? '현재 신청가능' : prog.tag}
+                                </span>
+                                <span class="text-xs font-extrabold text-slate-500">${prog.tag}</span>
+                            </div>
+                            <a href="${prog.url}" target="_blank" rel="noopener noreferrer" class="text-xs font-black text-blue-700 dark:text-blue-400 hover:underline shrink-0">
+                                상세·신청 ↗
+                            </a>
+                        </div>
+                        <h4 class="text-sm font-black leading-snug mb-1">${prog.title}</h4>
+                        <p class="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-relaxed mb-1.5">${descText}</p>
+                        <div class="text-xs font-bold text-slate-500">📌 신청처: ${prog.where}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 5. 상시전원, 글자크기 확대, 야간모드, 가로/세로 전환
+        // ==========================================
+        function toggleFontSize() {
+            settings.extraLargeText = !settings.extraLargeText;
+            saveState();
+            applyThemeAndDisplay();
+            showToast(
+                settings.extraLargeText
+                    ? '🔍 특대 글씨 모드 ON — 멀리서도 크게 보여요!'
+                    : '기본 큰 글씨 모드로 전환되었습니다.',
+                'info'
+            );
+        }
+
+        async function toggleWakeLock() {
+            unlockCrossPlatformAudio();
+            if (!isWakeLockDesired) {
+                isWakeLockDesired = true;
+                let nativeSuccess = false;
+                try {
+                    if ('wakeLock' in navigator) {
+                        wakeLockSentinel = await navigator.wakeLock.request('screen');
+                        wakeLockSentinel.addEventListener('release', () => {
+                            if (!isWakeLockDesired) updateWakeLockUI(false);
+                        });
+                        nativeSuccess = true;
+                    }
+                } catch (err) {}
+
+                // 구형 iOS Safari 등 WakeLock API 미지원 환경 폴백 (무음 오디오 하트비트 + 화면 활성 유지)
+                if (!nativeSuccess || DEVICE_INFO.isIOS) {
+                    startIosWakeLockFallback();
+                }
+
+                updateWakeLockUI(true);
+                showToast(
+                    DEVICE_INFO.isIOS
+                        ? '🔆 아이폰 상시전원 ON — 화면 꺼짐 방지가 작동합니다.'
+                        : '🔆 갤럭시 상시전원 ON — 화면이 자동으로 꺼지지 않습니다.',
+                    'info'
+                );
+            } else {
+                isWakeLockDesired = false;
+                if (wakeLockSentinel) {
+                    try { await wakeLockSentinel.release(); } catch (e) {}
+                    wakeLockSentinel = null;
+                }
+                stopIosWakeLockFallback();
+                updateWakeLockUI(false);
+                showToast('상시전원이 꺼졌습니다.', 'info');
+            }
+        }
+
+        function startIosWakeLockFallback() {
+            stopIosWakeLockFallback();
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    iosSilentAudioCtx = new AudioCtx();
+                    if (iosSilentAudioCtx.state === 'suspended') iosSilentAudioCtx.resume();
+                }
+                iosWakeLockTimer = setInterval(() => {
+                    if (!isWakeLockDesired) return;
+                    if (iosSilentAudioCtx && iosSilentAudioCtx.state === 'suspended') {
+                        iosSilentAudioCtx.resume().catch(() => {});
+                    }
+                    if ('wakeLock' in navigator && !wakeLockSentinel && document.visibilityState === 'visible') {
+                        navigator.wakeLock.request('screen').then(s => { wakeLockSentinel = s; }).catch(() => {});
+                    }
+                }, 15000);
+            } catch (e) {}
+        }
+
+        function stopIosWakeLockFallback() {
+            if (iosWakeLockTimer) {
+                clearInterval(iosWakeLockTimer);
+                iosWakeLockTimer = null;
+            }
+            if (iosSilentAudioCtx) {
+                try { iosSilentAudioCtx.close(); } catch (e) {}
+                iosSilentAudioCtx = null;
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && isWakeLockDesired && 'wakeLock' in navigator) {
+                navigator.wakeLock.request('screen').then(s => { wakeLockSentinel = s; }).catch(() => {});
+            }
+        });
+            try { if (navigator.vibrate) navigator.vibrate([40, 30, 40]); } catch (e) {}
+
+            if (type === 'feed') {
+                const unitLabel = data.unit === 'min' ? '분' : '밀리리터';
+                const shortUnit = data.unit === 'min' ? '분' : 'ml';
+                showToast(`🍼 수유 ${data.amount}${shortUnit} 자동 체크 완료!`, 'feed');
+                speakFeedback(`수유 ${data.amount}${unitLabel} 체크했습니다.`);
+            } else if (type === 'diaper') {
+                showToast(`🧷 기저귀(${data.subtype}) 교체 체크 완료!`, 'diaper');
+                speakFeedback(`${data.subtype} 기저귀 교체 체크했습니다.`);
+            } else if (type === 'sleep') {
+                showToast(`🌙 수면 ${data.durationMin}분 기록 완료!`, 'sleep');
+                speakFeedback(`수면 ${data.durationMin}분 기록했습니다.`);
+            }
+        }
+
+        function startSleep() {
+            if (activeSleepStart) {
+                showToast('이미 아기가 자는 중으로 기록되고 있어요 💤', 'sleep');
+                speakFeedback('이미 수면 중으로 기록되고 있어요.');
+                return;
+            }
+            activeSleepStart = new Date().toISOString();
+            saveState();
+            updateSleepUI();
+            try { if (navigator.vibrate) navigator.vibrate(50); } catch (e) {}
+            showToast('🌙 수면 타이머 시작! 아기가 잘 자길 바라요.', 'sleep');
+            speakFeedback('수면 타이머를 시작했습니다.');
+        }
+
+        function renderTimeline(dayRecords) {
+            const listEl = document.getElementById('timeline-list');
+            const filtered = currentFilter === 'all' ? dayRecords : dayRecords.filter(r => r.type === currentFilter);
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div class="py-8 text-center rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-dashed border-slate-300 dark:border-night-border">
+                        <p class="text-sm font-extrabold text-slate-500">기록된 내역이 없습니다. "빅스비"를 불러 기록해보세요!</p>
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(rec => {
+                const timeStr = new Date(rec.timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: true });
+                let icon = '🍼', title = '', sub = '';
+
+                if (rec.type === 'feed') {
+                    icon = '🍼';
+                    title = `수유 ${rec.amount}${rec.unit === 'min' ? '분(모유)' : 'ml'}`;
+                    sub = rec.method || '수유 체크';
+                } else if (rec.type === 'diaper') {
+                    icon = rec.subtype === '대변' ? '💩' : (rec.subtype === '대소변' ? '🧷' : '💧');
+                    title = `기저귀 (${rec.subtype})`;
+                    sub = rec.method || '교체 완료';
+                } else if (rec.type === 'sleep') {
+                    icon = '🌙';
+                    const h = Math.floor(rec.durationMin / 60);
+                    const m = rec.durationMin % 60;
+                    title = `수면 ${h > 0 ? h + '시간 ' : ''}${m}분`;
+                    sub = rec.note || '수면 완료';
+                }
+
+                return `
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border">
+                        <div class="flex items-center gap-3">
+                            <span class="w-10 h-10 rounded-xl bg-white dark:bg-night-card flex items-center justify-center text-xl border border-slate-300 dark:border-night-border shrink-0">
+                                ${icon}
+                            </span>
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-black text-sm sm:text-base">${title}</span>
+                                    <span class="text-xs text-slate-500 font-bold">${timeStr}</span>
+                                </div>
+                                <p class="text-xs font-bold text-slate-500">${sub}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button onclick="openEditModal('${rec.id}')" class="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100" title="수정">
+                                <i class="ph-bold ph-pencil-simple text-base"></i>
+                            </button>
+                            <button onclick="deleteRecord('${rec.id}')" class="p-2 rounded-lg text-slate-500 hover:text-rose-600" title="삭제">
+                                <i class="ph-bold ph-trash text-base"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function filterLogs(type) {
+            currentFilter = type;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.dataset.filter === type) {
+                    btn.className = 'filter-btn active px-2.5 py-1 rounded-lg text-xs font-black bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900';
+                } else {
+                    btn.className = 'filter-btn px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600';
+                }
+            });
+            renderDashboard();
+        }
+
+        function updateElapsedTimers() {
+            const now = new Date();
+            const lastFeed = records.find(r => r.type === 'feed');
+            document.getElementById('last-feed-elapsed').textContent = lastFeed ? formatElapsed(now - new Date(lastFeed.timestamp)) : '-';
+
+            const lastDiaper = records.find(r => r.type === 'diaper');
+            document.getElementById('last-diaper-elapsed').textContent = lastDiaper ? formatElapsed(now - new Date(lastDiaper.timestamp)) : '-';
+
+            updateSleepUI();
+        }
+
+        function updateSleepUI() {
+            const statusBadge = document.getElementById('sleep-status-badge');
+            const cardTimer = document.getElementById('sleep-card-timer');
+            const toggleBtn = document.getElementById('sleep-toggle-btn');
+
+            if (activeSleepStart) {
+                const diffSec = Math.max(0, Math.floor((new Date() - new Date(activeSleepStart)) / 1000));
+                const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+                const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+                const ss = String(diffSec % 60).padStart(2, '0');
+
+                statusBadge.textContent = '💤수면중';
+                statusBadge.className = 'text-xs font-black px-2 py-0.5 rounded-lg bg-indigo-600 text-white animate-pulse';
+                cardTimer.textContent = `${hh}:${mm}:${ss}`;
+
+                toggleBtn.className = 'w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow-xs active:scale-95 transition flex items-center justify-center gap-1.5';
+                toggleBtn.innerHTML = '<i class="ph-fill ph-sun text-base"></i><span>지금 일어났어요</span>';
+            } else {
+                statusBadge.textContent = '기상';
+                statusBadge.className = 'text-xs font-black px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-night-elevated text-slate-700 dark:text-slate-300';
+                cardTimer.textContent = '00:00:00';
+
+                toggleBtn.className = 'w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm shadow-xs active:scale-95 transition flex items-center justify-center gap-1.5';
+                toggleBtn.innerHTML = '<i class="ph-fill ph-moon-stars text-base"></i><span>지금 잠들었어요</span>';
+            }
+        }
+
+        function formatElapsed(ms) {
+            const totalMin = Math.max(0, Math.floor(ms / 60000));
+            if (totalMin < 1) return '방금';
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return h === 0 ? `${m}분 전` : `${h}시간 ${m}분 전`;
+        }
+
+        // ==========================================
+        // 8. 갤럭시 & 아이폰 공용 하이브리드 음성 인식 & 한국어 파싱
+        // ==========================================
+        let recognition = null;
+        let isStandbyMode = false;
+        let isAwakeForCommand = false;
+        let awakeTimeout = null;
+        let restartTimer = null;
+
+        function playBixbyChime() {
+            unlockCrossPlatformAudio();
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                if (ctx.state === 'suspended') ctx.resume();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.25);
+            } catch (e) {}
+        }
+
+        function initSpeechRecognition() {
+            try {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) return null;
+
+                const rec = new SpeechRecognition();
+                rec.lang = 'ko-KR';
+                // iOS Safari는 continuous=true 에서 멈추거나 중복 결과를 내는 경우가 있어 단발+자동재시작 하이브리드 사용
+                rec.continuous = !DEVICE_INFO.isIOS;
+                rec.interimResults = true;
+                rec.maxAlternatives = 1;
+
+                rec.onstart = () => updateVoiceVisualState();
+
+                rec.onresult = (event) => {
+                    let interim = '';
+                    let finalStr = '';
+
+                    for (let i = event.resultIndex; i < event.results.length; ++i) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) finalStr += transcript;
+                        else interim += transcript;
+                    }
+
+                    const liveText = (finalStr || interim).trim();
+                    if (!liveText) return;
+
+                    // 실시간 자막 크게 표시
+                    document.getElementById('voice-transcript-text').innerHTML =
+                        `<span class="text-blue-600 dark:text-blue-300">🎙️ "${liveText}"</span>`;
+
+                    const wakeWordRegex = /(빅스비|하이\s*빅스비|빅스비야|믹스비|픽스비|시리|시리야|헤이\s*시리)/;
+
+                    // 1) 상시 호출 대기 모드일 때
+                    if (isStandbyMode && !isAwakeForCommand) {
+                        if (wakeWordRegex.test(liveText)) {
+                            activateAwakeCommandWindow();
+                            const afterWake = liveText.replace(wakeWordRegex, '').trim();
+                            if (finalStr && afterWake.length >= 2) {
+                                const ok = parseAndExecuteVoiceCommand(afterWake);
+                                if (ok) deactivateAwakeCommandWindow();
+                            } else {
+                                document.getElementById('voice-transcript-text').innerHTML =
+                                    `<span class="text-rose-600 dark:text-rose-400">네, 듣고 있어요!</span> 예: "200ml 수유했어"`;
+                            }
+                        } else if (finalStr && /(수유|분유|모유|기저귀|대변|응아|소변|잠들|일어났)/.test(liveText)) {
+                            // 호출어 없이 바로 명령을 말한 경우에도 똑똑하게 즉시 실행
+                            parseAndExecuteVoiceCommand(liveText);
+                        }
+                        return;
+                    }
+
+                    // 2) [말하기] 버튼 또는 호출어로 깨어난 상태일 때
+                    if (isAwakeForCommand) {
+                        const cleaned = liveText.replace(wakeWordRegex, '').trim();
+                        if (finalStr && cleaned.length > 0) {
+                            parseAndExecuteVoiceCommand(cleaned);
+                            deactivateAwakeCommandWindow();
+                            if (!isStandbyMode && recognition) {
+                                try { recognition.stop(); } catch (e) {}
+                            }
+                        }
+                    }
+                };
+
+                rec.onerror = (event) => {
+                    if (event.error === 'no-speech' || event.error === 'aborted') {
+                        return;
+                    }
+                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                        isStandbyMode = false;
+                        isAwakeForCommand = false;
+                        updateVoiceVisualState();
+                        document.getElementById('voice-transcript-text').innerHTML =
+                            `⚠️ 마이크 권한이 필요해요. 브라우저 주소창 마이크 허용 또는 <strong>Siri 단축어 / 빅스비 루틴</strong>을 이용해주세요.`;
+                    }
+                };
+
+                rec.onend = () => {
+                    clearTimeout(restartTimer);
+                    if (isStandbyMode || isAwakeForCommand) {
+                        // iOS Safari는 연속 재시작 시 약간의 딜레이가 있어야 안정적으로 마이크 재연결됨
+                        const delay = DEVICE_INFO.isIOS ? 450 : 250;
+                        restartTimer = setTimeout(() => {
+                            if (isStandbyMode || isAwakeForCommand) {
+                                try { rec.start(); } catch (e) {}
+                            }
+                        }, delay);
+                    } else {
+                        updateVoiceVisualState();
+                    }
+                };
+
+                return rec;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function activateAwakeCommandWindow() {
+            isAwakeForCommand = true;
+            playBixbyChime();
+            try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+            updateVoiceVisualState();
+
+            clearTimeout(awakeTimeout);
+            awakeTimeout = setTimeout(() => {
+                deactivateAwakeCommandWindow();
+                if (!isStandbyMode && recognition) {
+                    try { recognition.stop(); } catch (e) {}
+                }
+            }, 9000);
+        }
+
+        function deactivateAwakeCommandWindow() {
+            isAwakeForCommand = false;
+            clearTimeout(awakeTimeout);
+            updateVoiceVisualState();
+        }
+
+        function toggleBixbyStandby() {
+            unlockCrossPlatformAudio();
+            if (!recognition) recognition = initSpeechRecognition();
+            if (!recognition) {
+                showToast('현재 브라우저에서는 마이크가 제한되어 있어요. 아래 원터치 테스트 버튼을 이용해주세요.', 'warn');
+                return;
+            }
+
+            isStandbyMode = !isStandbyMode;
+            if (isStandbyMode) {
+                isAwakeForCommand = false;
+                playBixbyChime();
+                try { recognition.start(); } catch (e) {}
+                const wakeHint = DEVICE_INFO.isIOS
+                    ? `👂 아이폰 하이브리드 대기중... <strong>"시리야"</strong> 또는 바로 <strong>"200ml 수유했어"</strong>라고 말하세요.`
+                    : `👂 갤럭시 호출 대기중... <strong>"빅스비~"</strong>라고 부르거나 바로 명령을 말하세요.`;
+                document.getElementById('voice-transcript-text').innerHTML = wakeHint;
+                showToast('🎙️ 음성 호출 대기가 켜졌습니다!', 'info');
+            } else {
+                isAwakeForCommand = false;
+                clearTimeout(restartTimer);
+                try { recognition.stop(); } catch (e) {}
+                document.getElementById('voice-transcript-text').innerHTML =
+                    `<strong>"200ml 수유했어"</strong> 또는 <strong>"응아 봤어"</strong>라고 말해보세요!`;
+                showToast('음성 호출 대기가 꺼졌습니다.', 'info');
+            }
+            updateVoiceVisualState();
+        }
+
+        function triggerImmediateCommandListen() {
+            unlockCrossPlatformAudio();
+            if (!recognition) recognition = initSpeechRecognition();
+            if (!recognition) {
+                showToast('마이크 권한이 제한된 환경입니다. 아래 원터치 테스트 버튼을 눌러보세요!', 'warn');
+                return;
+            }
+            activateAwakeCommandWindow();
+            document.getElementById('voice-transcript-text').innerHTML =
+                `<span class="text-rose-600 dark:text-rose-400">🎙️ 지금 말씀하세요!</span> 예: "200ml 수유했어", "기저귀 갈았어", "응아 봤어"`;
+            try { recognition.start(); } catch (e) {}
+        }
+
+        function updateVoiceVisualState() {
+            const panel = document.getElementById('voice-panel');
+            const dot = document.getElementById('voice-status-badge');
+            const standbyBtn = document.getElementById('standby-toggle-btn');
+            const standbyText = document.getElementById('standby-btn-text');
+            const primaryBtn = document.getElementById('primary-voice-btn');
+            const primaryLabel = document.getElementById('primary-voice-btn-label');
+
+            if (!panel) return;
+            panel.classList.remove('bixby-standby-active', 'bixby-command-listening');
+
+            if (isAwakeForCommand) {
+                panel.classList.add('bixby-command-listening');
+                dot.className = 'w-3 h-3 rounded-full bg-rose-500 animate-ping shrink-0';
+                if (primaryBtn) {
+                    primaryBtn.className = 'w-full py-3.5 px-4 mb-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm active:scale-98 transition';
+                    primaryLabel.textContent = '🔴 듣고 있어요... 지금 말씀하세요!';
+                }
+            } else if (isStandbyMode) {
+                panel.classList.add('bixby-standby-active');
+                dot.className = 'w-3 h-3 rounded-full bg-blue-600 animate-pulse shrink-0';
+                standbyBtn.className = 'px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-black flex items-center gap-1 transition active:scale-95 bg-blue-600 text-white shadow-xs';
+                standbyText.textContent = DEVICE_INFO.isIOS ? '대기중 ON' : '"빅스비" ON';
+                if (primaryBtn) {
+                    primaryBtn.className = 'w-full py-3.5 px-4 mb-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm active:scale-98 transition';
+                    primaryLabel.textContent = '👂 음성 대기중 (터치해서 바로 말하기)';
+                }
+            } else {
+                dot.className = 'w-3 h-3 rounded-full bg-slate-400 shrink-0';
+                standbyBtn.className = 'px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-black flex items-center gap-1 transition active:scale-95 bg-slate-200 dark:bg-night-elevated text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-night-border';
+                standbyText.textContent = '호출대기 OFF';
+                if (primaryBtn) {
+                    primaryBtn.className = 'w-full py-3.5 px-4 mb-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm active:scale-98 transition';
+                    primaryLabel.textContent = '🎙️ 음성으로 바로 기록하기';
+                }
+            }
+        }
+
+        function parseAndExecuteVoiceCommand(rawText) {
+            if (!rawText || !rawText.trim()) return false;
+
+            const cleanedText = rawText.replace(/(빅스비|하이\s*빅스비|빅스비야|시리|시리야|헤이\s*시리)/g, '').trim();
+            const normalized = normalizeKoreanNumbers(cleanedText);
+            const sourceLabel = DEVICE_INFO.isIOS ? 'iPhone 음성' : 'Galaxy 음성';
+
+            document.getElementById('voice-transcript-text').innerHTML =
+                `✅ 인식됨: <strong class="text-blue-700 dark:text-blue-300">"${cleanedText}"</strong>`;
+
+            if (/(수유|분유|모유|젖|우유|맘마|먹었|먹였)/.test(normalized)) {
+                const minMatch = normalized.match(/(\d+)\s*(분)/);
+                const mlMatch = normalized.match(/(\d+)\s*(ml|미리|밀리|cc|씨씨)?/i);
+
+                if (minMatch && /모유|직수/.test(normalized)) {
+                    addRecord('feed', { amount: parseInt(minMatch[1], 10), unit: 'min', method: `${sourceLabel}(모유)` });
+                    return true;
+                } else if (mlMatch) {
+                    const amount = parseInt(mlMatch[1], 10);
+                    if (amount > 0 && amount <= 1000) {
+                        addRecord('feed', { amount, unit: 'ml', method: sourceLabel });
+                        return true;
+                    }
+                } else {
+                    const stage = getStageByDays(calculateDDay());
+                    addRecord('feed', { amount: stage.recSingleMl, unit: 'ml', method: `${sourceLabel}(권장량)` });
+                    return true;
+                }
+            }
+
+            if (/(대소변|똥오줌|쉬랑\s*응아|소변\s*대변)/.test(normalized)) {
+                addRecord('diaper', { subtype: '대소변', method: sourceLabel });
+                return true;
+            }
+            if (/(대변|응아|응가|똥|황금변|큰거)/.test(normalized)) {
+                addRecord('diaper', { subtype: '대변', method: sourceLabel });
+                return true;
+            }
+            if (/(소변|쉬|오줌|기저귀|갈았|교체)/.test(normalized)) {
+                addRecord('diaper', { subtype: '소변', method: sourceLabel });
+                return true;
+            }
+
+            if (/(일어났|잠\s*깼|깼어|기상|눈\s*떴|다\s*잤|수면\s*종료|수면\s*끝)/.test(normalized)) {
+                endSleep();
+                return true;
+            }
+            if (/(잠들었|낮잠|밤잠|재웠|잔다|잠자|자요|취침|수면\s*시작)/.test(normalized)) {
+                startSleep();
+                return true;
+            }
+
+            showToast(`"${cleanedText}" — 예: "200ml 수유했어", "응아 봤어"처럼 말씀해주세요.`, 'warn');
+            return false;
+        }
+        function handleUrlQueryCommands() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const voiceParam = params.get('voice') || params.get('q') || params.get('text');
+                const cmdParam = params.get('cmd') || params.get('action');
+
+                let executed = false;
+                if (voiceParam) {
+                    setTimeout(() => parseAndExecuteVoiceCommand(decodeURIComponent(voiceParam)), 350);
+                    executed = true;
+                } else if (cmdParam) {
+                    const decodedCmd = decodeURIComponent(cmdParam).trim();
+                    const amount = parseInt(params.get('amount') || '200', 10);
+                    setTimeout(() => {
+                        // Siri 단축어 영문/한글 키워드 모두 지원 (?cmd=수유200, ?cmd=기저귀, ?cmd=대변, ?cmd=수면시작, ?cmd=수면종료)
+                        if (decodedCmd === 'feed') addRecord('feed', { amount, unit: 'ml', method: 'Siri·빅스비 단축어' });
+                        else if (decodedCmd === 'diaper_pee' || decodedCmd === 'pee') addRecord('diaper', { subtype: '소변', method: 'Siri·빅스비 단축어' });
+                        else if (decodedCmd === 'diaper_poop' || decodedCmd === 'poop') addRecord('diaper', { subtype: '대변', method: 'Siri·빅스비 단축어' });
+                        else if (decodedCmd === 'sleep_start' || decodedCmd === 'sleep') startSleep();
+                        else if (decodedCmd === 'sleep_end' || decodedCmd === 'wake') endSleep();
+                        else parseAndExecuteVoiceCommand(decodedCmd);
+                    }, 350);
+                    executed = true;
+                }
+
+                if (executed && window.history && window.history.replaceState) {
+                    const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
+                    window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+                }
+            } catch (e) {}
+        }
+            if (id === 'bixby-modal') {
+                const baseUrl = window.location.href.split('?')[0];
+                document.getElementById('bixby-sample-url').textContent = `${baseUrl}?voice=수유 200ml 체크해줘`;
+                document.getElementById('modal-detected-device-text').textContent = `현재 감지된 기기: ${DEVICE_INFO.label}`;
+
+                const iosCard = document.getElementById('guide-card-ios');
+                const androidCard = document.getElementById('guide-card-android');
+                const iosBadge = document.getElementById('badge-current-ios');
+                const androidBadge = document.getElementById('badge-current-android');
+
+                if (DEVICE_INFO.isIOS) {
+                    iosBadge.classList.remove('hidden');
+                    androidBadge.classList.add('hidden');
+                    iosCard.parentNode.insertBefore(iosCard, androidCard);
+                } else if (DEVICE_INFO.isAndroid) {
+                    androidBadge.classList.remove('hidden');
+                    iosBadge.classList.add('hidden');
+                    androidCard.parentNode.insertBefore(androidCard, iosCard);
+                }
+            }
+            const el = document.getElementById(id);
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        }
+
+        function saveProfile() {
+            const nameVal = document.getElementById('input-baby-name').value.trim();
+            const birthVal = document.getElementById('input-baby-birth').value;
+            const orderVal = parseInt(document.getElementById('input-birth-order').value || '1', 10);
+            if (nameVal) profile.name = nameVal;
+            if (birthVal) profile.birthDate = birthVal;
+            profile.birthOrder = orderVal;
+
+            window._userAdjustedQuickFeed = false;
+            selectedStageId = null;
+            saveState();
+            updateProfileAndGuideUI();
+            renderLocationAndPrograms();
+            renderDashboard();
+            closeModal('profile-modal');
+            showToast(`👶 ${profile.name} (D+${calculateDDay()}) 설정이 저장되었습니다!`, 'info');
+        }
+
+        function copyShortcutUrl(queryString) {
+            try {
+                const baseUrl = window.location.href.split('?')[0];
+                const fullUrl = `${baseUrl}${queryString}`;
+                const tempInput = document.createElement('input');
+                tempInput.value = fullUrl;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast(`단축어/루틴 URL 복사 완료! (${queryString})`, 'info');
+            } catch (e) {
+                showToast('URL을 길게 눌러 복사해주세요.', 'warn');
+            }
+        }
+
+        function loadSampleData() {
+            const now = new Date();
+            const todayStr = formatDateInput(now);
+            records = [
+                { id: 's1', type: 'feed', amount: 160, unit: 'ml', method: '빅스비 음성', timestamp: new Date(now.getTime() - 40 * 60000).toISOString(), dateStr: todayStr },
+                { id: 's2', type: 'diaper', subtype: '대변', method: '빅스비 음성', timestamp: new Date(now.getTime() - 90 * 60000).toISOString(), dateStr: todayStr },
+                { id: 's3', type: 'sleep', durationMin: 80, note: '오전 낮잠', timestamp: new Date(now.getTime() - 145 * 60000).toISOString(), dateStr: todayStr }
+            ];
+            saveState();
+            document.getElementById('log-date-picker').value = todayStr;
+            renderDashboard();
+            closeModal('profile-modal');
+            showToast('예시 기록을 불러왔습니다.', 'info');
+        }
+
+        function clearAllData() {
+            records = [];
+            activeSleepStart = null;
+            saveState();
+            renderDashboard();
+            closeModal('profile-modal');
+            showToast('모든 기록이 초기화되었습니다.', 'warn');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const colors = {
+                feed: 'bg-rose-600 text-white',
+                diaper: 'bg-emerald-600 text-white',
+                sleep: 'bg-indigo-600 text-white',
+                warn: 'bg-amber-600 text-white',
+                info: 'bg-slate-900 dark:bg-slate-700 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-2xl shadow-xl text-sm font-black text-center transform transition-all duration-300 opacity-0 -translate-y-2`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('opacity-0', '-translate-y-2'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // ==========================================
+        // 11. 앱 초기화 (동기식 우선 렌더링 + 안전 가드)
+        // ==========================================
+        // 11. 앱 초기화 (DOMContentLoaded 및 window.onload 이중 보장)
+        // ==========================================
+        let appInitialized = false;
+        function bootstrapDashboard() {
+            if (appInitialized) return;
+            appInitialized = true;
+            try {
+                loadState();
+                applyThemeAndDisplay();
+                updateTtsButtonUI();
+
+                // 접속 기기(아이폰 vs 갤럭시) 자동 표시 및 엔진 안내 적용
+                const badgeEl = document.getElementById('device-platform-badge');
+                if (badgeEl) badgeEl.textContent = DEVICE_INFO.label;
+
+                const guideBtnEl = document.getElementById('assistant-guide-btn-label');
+                if (guideBtnEl) guideBtnEl.textContent = DEVICE_INFO.isIOS ? 'Siri 단축어' : '빅스비·Siri';
+
+                const hintEl = document.getElementById('voice-engine-hint');
+                if (hintEl) {
+                    hintEl.textContent = DEVICE_INFO.isIOS
+                        ? '🍎 iPhone Safari 하이브리드 음성인식 & Siri 단축어 지원'
+                        : (DEVICE_INFO.isAndroid
+                            ? '📱 Galaxy 빅스비 호출대기 & 루틴 자동 체크 지원'
+                            : '🎙️ 갤럭시(빅스비) · 아이폰(Siri) 크로스 플랫폼 음성인식');
+                }
+
+                const pickerEl = document.getElementById('log-date-picker');
+                if (pickerEl) pickerEl.value = formatDateInput(new Date());
+
+                if (!safeStorageGet(STORAGE_KEYS.RECORDS)) {
+                    const now = new Date();
+                    const todayStr = formatDateInput(now);
+                    records = [
+                        { id: 'init1', type: 'feed', amount: 140, unit: 'ml', method: '아침 수유', timestamp: new Date(now.getTime() - 65 * 60000).toISOString(), dateStr: todayStr },
+                        { id: 'init2', type: 'diaper', subtype: '소변', method: '기저귀 교체', timestamp: new Date(now.getTime() - 35 * 60000).toISOString(), dateStr: todayStr }
+                    ];
+                    saveState();
+                }
+
+                updateProfileAndGuideUI();
+                renderLocationAndPrograms();
+                renderDashboard();
+                handleUrlQueryCommands();
+
+                updateLiveClock();
+                fetchRealWeather(locationState.lat, locationState.lon);
+
+                setInterval(() => {
+                    updateLiveClock();
+                    updateElapsedTimers();
+                }, 1000);
+            } catch (err) {
+                console.error('Init safe recovery:', err);
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootstrapDashboard);
+        } else {
+            bootstrapDashboard();
+        }
+        window.addEventListener('load', bootstrapDashboard);
+    </script>
+</body>
+</html>
