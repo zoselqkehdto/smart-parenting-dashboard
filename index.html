@@ -7,7 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>스마트 육아 음성 대시보드 (수유·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -409,6 +409,9 @@
                     <button onclick="parseAndExecuteVoiceCommand('빅스비 지금 200ml 수유했어 체크해줘')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-extrabold transition">
                         "200ml 수유"
                     </button>
+                    <button onclick="parseAndExecuteVoiceCommand('이유식 80g 먹었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800 text-orange-800 dark:text-orange-200 font-extrabold transition">
+                        "이유식 80g"
+                    </button>
                     <button onclick="parseAndExecuteVoiceCommand('시리 지금 기저귀 갈았어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-extrabold transition">
                         "기저귀 갈았어"
                     </button>
@@ -421,8 +424,8 @@
                 </div>
             </section>
 
-            <!-- 2. 오늘의 3대 핵심 지표 요약 (모든 폰트 rem 단위로 글씨 확대 시 함께 시원하게 확대) -->
-            <section class="w-full grid grid-cols-3 gap-2">
+            <!-- 2. 오늘의 4대 핵심 지표 요약 (수유 · 이유식 · 기저귀 · 수면 / 모든 폰트 rem 단위로 글씨 확대 시 함께 시원하게 확대) -->
+            <section class="w-full grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <!-- 수유 카드 -->
                 <div class="bg-white dark:bg-night-card rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border-2 border-slate-200 dark:border-night-border flex flex-col justify-between">
                     <div class="flex items-center justify-between gap-1 mb-1 flex-wrap">
@@ -484,6 +487,25 @@
                         <span id="sleep-count-display" class="font-black text-indigo-600 dark:text-indigo-400">0회</span>
                     </div>
                 </div>
+
+                <!-- 이유식 카드 -->
+                <div class="bg-white dark:bg-night-card rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border-2 border-slate-200 dark:border-night-border flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-1 mb-1 flex-wrap">
+                        <span class="text-xs font-black text-orange-600 dark:text-orange-400">🥣 이유식</span>
+                        <span id="solid-count-badge" class="text-[0.7rem] font-black px-1.5 py-0.5 rounded-md bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 shrink-0">0회</span>
+                    </div>
+                    <div>
+                        <div class="flex items-baseline gap-0.5 flex-wrap">
+                            <span id="total-solid-g" class="text-xl sm:text-2xl font-black">0</span>
+                            <span class="text-[0.7rem] font-extrabold text-slate-500">g</span>
+                        </div>
+                        <div class="text-[0.7rem] font-extrabold text-orange-600 dark:text-orange-400 mt-0.5">오늘 먹은 양</div>
+                    </div>
+                    <div class="mt-2 pt-1 border-t border-slate-200 dark:border-night-border flex items-center justify-between gap-1 text-[0.7rem] flex-wrap">
+                        <span class="font-bold text-slate-500">경과</span>
+                        <span id="last-solid-elapsed" class="font-black text-orange-600 dark:text-orange-400">-</span>
+                    </div>
+                </div>
             </section>
 
             <!-- 3. 원터치 빠른 기록 패널 -->
@@ -509,6 +531,39 @@
                         <button onclick="addRecord('feed', { amount: quickFeedAmount, unit: 'ml', method: '원터치' })" class="px-4 sm:px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm sm:text-base shadow-xs active:scale-95 transition shrink-0">
                             수유 체크
                         </button>
+                    </div>
+                </div>
+
+                <!-- 이유식 원터치 기록 -->
+                <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                        <span class="text-xs sm:text-sm font-black text-orange-600 dark:text-orange-400">🥣 이유식 (기본 <span id="quick-solid-g">80</span>g)</span>
+                        <div class="flex items-center gap-1 flex-wrap">
+                            <button onclick="setQuickSolid(50)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">50g</button>
+                            <button onclick="setQuickSolid(80)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">80g</button>
+                            <button onclick="setQuickSolid(100)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">100g</button>
+                            <button onclick="setQuickSolid(150)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">150g</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center justify-between bg-white dark:bg-night-card rounded-2xl p-1 border-2 border-slate-300 dark:border-night-border flex-1">
+                            <button onclick="adjustQuickSolid(-10)" class="w-10 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-lg active:scale-90 transition shrink-0">-</button>
+                            <span class="font-black text-lg"><span id="quick-solid-amount">80</span><span class="text-xs text-slate-500 ml-0.5">g</span></span>
+                            <button onclick="adjustQuickSolid(10)" class="w-10 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-lg active:scale-90 transition shrink-0">+</button>
+                        </div>
+                        <button onclick="addQuickSolidRecord('원터치')" class="px-4 sm:px-5 py-3 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-black text-sm sm:text-base shadow-xs active:scale-95 transition shrink-0">
+                            이유식 체크
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5 mt-2">
+                        <select id="solid-stage-select" class="px-2 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none">
+                            <option value="">단계 (선택)</option>
+                            <option value="미음">미음</option>
+                            <option value="죽">죽</option>
+                            <option value="진밥">진밥</option>
+                            <option value="큐브">큐브</option>
+                        </select>
+                        <input type="text" id="solid-memo-input" placeholder="메뉴 메모 (선택) 예: 애호박죽" class="col-span-2 px-2.5 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none focus:border-orange-500">
                     </div>
                 </div>
 
@@ -659,6 +714,7 @@
                     <div class="flex items-center gap-1 flex-wrap">
                         <button onclick="filterLogs('all')" data-filter="all" class="filter-btn active px-2 py-1 rounded-lg text-[0.7rem] font-black bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900">전체</button>
                         <button onclick="filterLogs('feed')" data-filter="feed" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">수유</button>
+                        <button onclick="filterLogs('solid')" data-filter="solid" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">이유식</button>
                         <button onclick="filterLogs('diaper')" data-filter="diaper" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">기저귀</button>
                         <button onclick="filterLogs('sleep')" data-filter="sleep" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">잠</button>
                     </div>
@@ -790,6 +846,9 @@
                         <button onclick="copyShortcutUrl('?cmd=수유200')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
                             🍼 수유 200ml 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=수유200</span>
                         </button>
+                        <button onclick="copyShortcutUrl('?cmd=이유식80')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-orange-300 dark:border-orange-800 text-left font-extrabold text-xs">
+                            🥣 이유식 80g 복사<br><span class="text-[10px] text-orange-600 font-mono">?cmd=이유식80</span>
+                        </button>
                         <button onclick="copyShortcutUrl('?cmd=기저귀')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
                             💧 기저귀(소변) 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=기저귀</span>
                         </button>
@@ -818,6 +877,14 @@
                     <button onclick="copyShortcutUrl('?voice=수유 200ml 체크해줘')" class="mt-2 px-3.5 py-2 rounded-xl bg-blue-600 text-white font-black text-xs">
                         빅스비 루틴용 URL 복사하기
                     </button>
+                    <div class="mt-1.5">
+                        <code id="solid-sample-url" class="block p-2.5 rounded-xl bg-white dark:bg-night-card text-xs text-orange-700 dark:text-orange-300 break-all font-mono border border-slate-300 dark:border-night-border">
+                            현재주소?cmd=이유식80
+                        </code>
+                        <button onclick="copyShortcutUrl('?cmd=이유식80')" class="mt-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white font-black text-xs">
+                            🥣 이유식 루틴용 URL 복사하기
+                        </button>
+                    </div>
                 </div>
 
                 <!-- 꽉찬화면(전체화면) 팁 -->
@@ -843,8 +910,12 @@
                     <input type="time" id="edit-record-time" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
                 </div>
                 <div id="edit-amount-group">
-                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">수유량 (ml 또는 분)</label>
+                    <label id="edit-amount-label" class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">수유량 (ml 또는 분)</label>
                     <input type="number" id="edit-record-amount" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
+                </div>
+                <div id="edit-memo-group" class="hidden">
+                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">메모 (단계 · 메뉴)</label>
+                    <input type="text" id="edit-record-memo" placeholder="예: 죽 · 애호박죽" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
                 </div>
                 <div class="flex gap-2 pt-2">
                     <button onclick="closeModal('edit-modal')" class="flex-1 py-3 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-sm">취소</button>
@@ -1192,6 +1263,7 @@
         let records = [];
         let activeSleepStart = null;
         let quickFeedAmount = 140;
+        let solidAmount = 80;
         let currentFilter = 'all';
         let selectedStageId = null;
 
@@ -1915,6 +1987,10 @@
             } else if (type === 'sleep') {
                 showToast(`🌙 수면 ${data.durationMin}분 기록 완료!`, 'sleep');
                 speakFeedback(`수면 ${data.durationMin}분 기록했습니다.`);
+            } else if (type === 'solid') {
+                const detail = [data.stage, data.memo].filter(Boolean).join(' · ');
+                showToast(`🥣 이유식 ${data.amount}g${detail ? ' (' + detail + ')' : ''} 체크 완료!`, 'solid');
+                speakFeedback(`이유식 ${data.amount}그램 체크했습니다.`);
             }
             return record;
         }
@@ -1967,6 +2043,27 @@
             if (el) el.textContent = quickFeedAmount;
         }
 
+        function setQuickSolid(g) {
+            solidAmount = Math.max(10, Math.min(500, Math.round(Number(g) || 0)));
+            const el = document.getElementById('quick-solid-amount');
+            if (el) el.textContent = solidAmount;
+        }
+
+        function adjustQuickSolid(delta) {
+            solidAmount = Math.max(10, Math.min(500, solidAmount + Number(delta || 0)));
+            const el = document.getElementById('quick-solid-amount');
+            if (el) el.textContent = solidAmount;
+        }
+
+        function addQuickSolidRecord(methodLabel) {
+            const stageEl = document.getElementById('solid-stage-select');
+            const memoEl = document.getElementById('solid-memo-input');
+            const stage = stageEl ? stageEl.value : '';
+            const memo = memoEl ? memoEl.value.trim() : '';
+            addRecord('solid', { amount: solidAmount, unit: 'g', stage, memo, method: methodLabel || '원터치' });
+            if (memoEl) memoEl.value = '';
+        }
+
         function deleteRecord(id) {
             records = records.filter(r => r.id !== id);
             saveState();
@@ -1984,12 +2081,24 @@
 
             const amountGroup = document.getElementById('edit-amount-group');
             const amountInput = document.getElementById('edit-record-amount');
+            const amountLabel = document.getElementById('edit-amount-label');
+            const memoGroup = document.getElementById('edit-memo-group');
+            const memoInput = document.getElementById('edit-record-memo');
+            memoGroup.classList.add('hidden');
             if (rec.type === 'feed') {
                 amountGroup.classList.remove('hidden');
                 amountInput.value = rec.amount;
+                if (amountLabel) amountLabel.textContent = '수유량 (ml 또는 분)';
             } else if (rec.type === 'sleep') {
                 amountGroup.classList.remove('hidden');
                 amountInput.value = rec.durationMin;
+                if (amountLabel) amountLabel.textContent = '수면 시간 (분)';
+            } else if (rec.type === 'solid') {
+                amountGroup.classList.remove('hidden');
+                amountInput.value = rec.amount;
+                if (amountLabel) amountLabel.textContent = '이유식 양 (g)';
+                memoGroup.classList.remove('hidden');
+                memoInput.value = [rec.stage, rec.memo].filter(Boolean).join(' · ');
             } else {
                 amountGroup.classList.add('hidden');
             }
@@ -2012,6 +2121,13 @@
             }
             if (rec.type === 'feed' && !isNaN(amountVal) && amountVal > 0) rec.amount = amountVal;
             if (rec.type === 'sleep' && !isNaN(amountVal) && amountVal > 0) rec.durationMin = amountVal;
+            if (rec.type === 'solid') {
+                if (!isNaN(amountVal) && amountVal > 0) rec.amount = amountVal;
+                const memoEl = document.getElementById('edit-record-memo');
+                rec.memo = memoEl ? memoEl.value.trim() : '';
+                rec.note = rec.memo;
+                rec.stage = '';
+            }
 
             records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
             saveState();
@@ -2095,6 +2211,12 @@
                 `${Math.floor(totalSleepMin / 60)}시간 ${totalSleepMin % 60}분`;
             document.getElementById('sleep-count-display').textContent = `${sleepRecords.length}회`;
 
+            // 🥣 이유식 요약
+            const solidRecords = dayRecords.filter(r => r.type === 'solid');
+            const totalSolidG = solidRecords.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+            document.getElementById('solid-count-badge').textContent = `${solidRecords.length}회`;
+            document.getElementById('total-solid-g').textContent = `${totalSolidG}`;
+
             renderTimeline(dayRecords);
             updateElapsedTimers();
             updateSleepUI();
@@ -2131,6 +2253,10 @@
                     const m = rec.durationMin % 60;
                     title = `수면 ${h > 0 ? h + '시간 ' : ''}${m}분`;
                     sub = rec.note || '수면 완료';
+                } else if (rec.type === 'solid') {
+                    icon = '🥣';
+                    title = `이유식 ${rec.amount}g`;
+                    sub = [rec.stage, rec.memo, rec.method || '이유식 체크'].filter(Boolean).join(' · ');
                 }
 
                 return `
@@ -2180,6 +2306,8 @@
             const lastDiaper = records.find(r => r.type === 'diaper');
             document.getElementById('last-diaper-elapsed').textContent = lastDiaper ? formatElapsed(now - new Date(lastDiaper.timestamp)) : '-';
 
+            const lastSolid = records.find(r => r.type === 'solid');
+            document.getElementById('last-solid-elapsed').textContent = lastSolid ? formatElapsed(now - new Date(lastSolid.timestamp)) : '-';
             updateSleepUI();
         }
 
@@ -2293,7 +2421,7 @@
                                 document.getElementById('voice-transcript-text').innerHTML =
                                     `<span class="text-rose-600 dark:text-rose-400">네, 듣고 있어요!</span> 예: "200ml 수유했어"`;
                             }
-                        } else if (finalStr && /(수유|분유|모유|기저귀|대변|응아|소변|잠들|일어났)/.test(liveText)) {
+                        } else if (finalStr && /(이유식|미음|진밥|죽|밥|수유|분유|모유|기저귀|대변|응아|소변|잠들|일어났)/.test(liveText)) {
                             // 호출어 없이 바로 명령을 말한 경우에도 똑똑하게 즉시 실행
                             parseAndExecuteVoiceCommand(liveText);
                         }
@@ -2472,6 +2600,23 @@
             document.getElementById('voice-transcript-text').innerHTML =
                 `✅ 인식됨: <strong class="text-blue-700 dark:text-blue-300">"${cleanedText}"</strong>`;
 
+            // 🥣 이유식 (수유보다 먼저 검사: "이유식 먹었어"의 '먹었'과 겹치지 않도록)
+            if (/(이유식|이유\s*식|미음|진밥|죽|밥|퓨레)/.test(normalized)) {
+                const gMatch = normalized.match(/(\d+)\s*(g|그램|그람|그릇)?/i);
+                let amount = solidAmount;
+                if (gMatch) {
+                    const v = parseInt(gMatch[1], 10);
+                    if (v > 0 && v <= 500) amount = v;
+                }
+                let stage = '';
+                if (/미음/.test(normalized)) stage = '미음';
+                else if (/진밥/.test(normalized)) stage = '진밥';
+                else if (/죽/.test(normalized)) stage = '죽';
+                else if (/밥/.test(normalized)) stage = '진밥';
+                addRecord('solid', { amount, unit: 'g', stage, memo: '', method: sourceLabel });
+                return true;
+            }
+
             if (/(수유|분유|모유|젖|우유|맘마|먹었|먹였)/.test(normalized)) {
                 const minMatch = normalized.match(/(\d+)\s*(분)/);
                 const mlMatch = normalized.match(/(\d+)\s*(ml|미리|밀리|cc|씨씨)?/i);
@@ -2533,6 +2678,11 @@
                     setTimeout(() => {
                         // Siri 단축어 영문/한글 키워드 모두 지원 (?cmd=수유200, ?cmd=기저귀, ?cmd=대변, ?cmd=수면시작, ?cmd=수면종료)
                         if (decodedCmd === 'feed') addRecord('feed', { amount, unit: 'ml', method: 'Siri·빅스비 단축어' });
+                        else if (decodedCmd === 'solid' || decodedCmd.startsWith('이유식')) {
+                            const gMatch = decodedCmd.match(/(\d+)/);
+                            const g = gMatch ? parseInt(gMatch[1], 10) : solidAmount;
+                            addRecord('solid', { amount: (g > 0 && g <= 500) ? g : solidAmount, unit: 'g', stage: '', memo: '', method: 'Siri·빅스비 단축어' });
+                        }
                         else if (decodedCmd === 'diaper_pee' || decodedCmd === 'pee') addRecord('diaper', { subtype: '소변', method: 'Siri·빅스비 단축어' });
                         else if (decodedCmd === 'diaper_poop' || decodedCmd === 'poop') addRecord('diaper', { subtype: '대변', method: 'Siri·빅스비 단축어' });
                         else if (decodedCmd === 'sleep_start' || decodedCmd === 'sleep') startSleep();
@@ -2560,6 +2710,8 @@
             if (id === 'bixby-modal') {
                 const baseUrl = window.location.href.split('?')[0];
                 document.getElementById('bixby-sample-url').textContent = `${baseUrl}?voice=수유 200ml 체크해줘`;
+                const solidSampleEl = document.getElementById('solid-sample-url');
+                if (solidSampleEl) solidSampleEl.textContent = `${baseUrl}?cmd=이유식80`;
                 document.getElementById('modal-detected-device-text').textContent = `현재 감지된 기기: ${DEVICE_INFO.label}`;
 
                 const iosCard = document.getElementById('guide-card-ios');
@@ -2652,6 +2804,7 @@
             const toast = document.createElement('div');
             const colors = {
                 feed: 'bg-rose-600 text-white',
+                solid: 'bg-orange-600 text-white',
                 diaper: 'bg-emerald-600 text-white',
                 sleep: 'bg-indigo-600 text-white',
                 warn: 'bg-amber-600 text-white',
