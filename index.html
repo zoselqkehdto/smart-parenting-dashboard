@@ -1,13 +1,16 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     스마트 육아 음성 대시보드 v4.3 (merged)
-     base : smart-parenting-dashboard-v4.2-merged.html (기능 전부 유지)
+     스마트 육아 음성 대시보드 v4.4 (merged)
+     base : smart-parenting-dashboard-v4.3-merged.html (기능 전부 유지)
      voice: mini-apps/smart-parenting-dashboard/index.html 의 음성 개선 모듈 병합
             - 중복 기록 방지: 1.5초 쿨다운 + 동일 문장 5초 디바운스 + resultIndex 추적
             - speakCompletionAndStop: TTS 완료 안내 + 자기 목소리 재인식 차단
-            - 호출어(빅스비/시리) 대기 모드 유지
+            - 호출어(빅스비/시리) 대기 모드 (v4.4: 명령 1건 처리 후에는 자동 종료)
             - v4.3: 450ms 중간 결과(interim) 즉시 확정 -> isFinal 2~3초 지연 제거
                     (중복 실행 방지: isVoiceExecutionLocked + lastExecutedTranscript 5초 디바운스)
+            - v4.4: 수면 종료·길이 인식("낮잠 끝났어" 타이머 없이도 60분 기록,
+                    "낮잠 1시간 잤어"/"두시간 낮잠"/"낮잠 1시간반" 등 시간·분 직접 기록)
+                    + 명령 완료 후 음성 대기 자동 종료(마이크 정지, 9초 -> 4.5초)
      ============================================================ -->
 <html lang="ko">
 <head>
@@ -17,7 +20,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>스마트 육아 음성 대시보드 v4.3 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v4.4 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -867,6 +870,7 @@
                     </div>
                     <p class="text-slate-700 dark:text-slate-200 font-medium mb-2">
                         1. 앱 내 <strong>[말하기]</strong> 또는 <strong>[호출대기 ON]</strong>을 누르면 Safari 음성 인식이 바로 작동합니다.<br>
+                        1-1. 기록이 1건 끝나면 마이크는 자동으로 꺼집니다. ("음성 대기중"이 계속 떠 있지 않도록) 다시 쓰려면 <strong>[호출대기 ON]</strong>을 한 번만 누르세요.<br>
                         2. 화면이 꺼져 있을 때도 <em>"Siri야, 수유 200 기록해"</em>로 자동 체크하려면 <strong>[단축어] 앱 → URL 열기</strong>에 아래 주소를 등록하세요:
                     </p>
                     <div class="grid grid-cols-2 gap-1.5 mb-2">
@@ -896,6 +900,7 @@
                     </div>
                     <p class="text-slate-700 dark:text-slate-200 font-medium mb-2">
                         1. 상단 <strong>[호출대기 ON]</strong>과 <strong>[상시전원 ON]</strong>을 켜두면 손을 대지 않고 <strong>"빅스비~"</strong>라고 부른 뒤 바로 말할 수 있습니다.<br>
+                        1-1. 기록이 1건 끝나면 마이크는 자동으로 꺼집니다. ("음성 대기중"이 계속 떠 있지 않도록) 다시 쓰려면 <strong>[호출대기 ON]</strong>을 한 번만 누르세요.<br>
                         2. 갤럭시 <strong>[모드 및 루틴] → 웹사이트 열기</strong>에 아래 주소를 등록하면 잠금화면에서도 음성으로 자동 체크됩니다.
                     </p>
                     <code id="bixby-sample-url" class="block p-2.5 rounded-xl bg-white dark:bg-night-card text-xs text-blue-700 dark:text-blue-300 break-all font-mono border border-slate-300 dark:border-night-border">
@@ -2410,6 +2415,8 @@
         //          + TTS 완료 안내(speakCompletionAndStop) & 자기 목소리 재인식 차단
         //    v4.3: isFinal을 2~3초 기다리지 않고 450ms 무음이면 중간 결과(interim)로 즉시 실행
         //          + 쿨다운 1.5초 / 재시작 폴링 200ms / onend 지연 250·150ms
+        //    v4.4: 명령 완료 후 음성 대기(재시작) 중단 + 깨어있는 창 9초 -> 4.5초
+        //          + 수면 종료/길이 인식("낮잠 끝났어", "낮잠 1시간 잤어")
         // ==========================================
         let recognition = null;
         let isStandbyMode = false;
@@ -2562,13 +2569,19 @@
             }
         }
 
-        function speakCompletionAndStop(spokenMessage, recInstance) {
-            const keepStandby = isStandbyMode;
+        // v4.4: 명령이 한 번 끝나면 호출 대기로 되돌리지 않고 마이크·재시작 루프를 완전히 끈다
+        //       ("음성 대기중이 너무 오래 떠 있음" 문제 해결)
+        let ttsSpeakToken = 0;
 
-            // 0. v4.3: 대기 중인 450ms 중간 확정 타이머 취소
+        function speakCompletionAndStop(spokenMessage, recInstance) {
+            // 0. 대기 중인 450ms 중간 확정 타이머 취소
             clearInterimCommit();
 
             // 1. TTS 재생 전에 마이크와 재시작 루프를 먼저 완전히 정지 -> TTS 자기 목소리 재인식 100% 차단
+            //    v4.4: isStandbyMode 까지 내려서 명령 1회 처리 후에는 절대 다시 듣지 않음
+            isStandbyMode = false;
+            isAwakeForCommand = false;
+            clearTimeout(awakeTimeout);
             resetSpeechSessionAfterCommand(recInstance || recognition, false);
 
             // 2. 화면에 확인 문구 표시
@@ -2578,20 +2591,7 @@
                     `✅ <strong class="text-emerald-700 dark:text-emerald-300">"${spokenMessage}"</strong> <span class="text-xs font-extrabold text-slate-500">(음성인식 자동 종료됨)</span>`;
             }
 
-            // 3. TTS가 끝난 뒤(음성 안내가 꺼져 있으면 즉시) 호출 대기 중이었다면 다시 듣기 시작
-            let resumed = false;
-            let ttsWatchdog = null;
-            const resumeOnce = () => {
-                if (resumed) return;
-                resumed = true;
-                clearTimeout(ttsWatchdog);
-                if (keepStandby) {
-                    isStandbyMode = true;
-                    updateVoiceVisualState();
-                    restartListening();
-                }
-            };
-
+            // 3. 완료 안내 TTS 1회 재생 (끝나도 마이크는 다시 열지 않음)
             try {
                 if (settings.ttsEnabled && spokenMessage && ('speechSynthesis' in window)) {
                     window.speechSynthesis.cancel();
@@ -2599,20 +2599,15 @@
                     utter.lang = 'ko-KR';
                     utter.rate = 1.02;
                     utter.pitch = 1.05;
-                    utter.onend = resumeOnce;
-                    utter.onerror = resumeOnce;
                     window.speechSynthesis.speak(utter);
-                    // iOS Safari에서 onend가 오지 않는 경우에도 대기 모드가 멈추지 않도록 안전장치
-                    ttsWatchdog = setTimeout(() => {
+                    // iOS Safari에서 onend가 오지 않아 speechSynthesis.speaking 이 계속 true 로 남는 경우만 정리
+                    const myToken = ++ttsSpeakToken;
+                    setTimeout(() => {
+                        if (myToken !== ttsSpeakToken) return;   // 그 사이 새 안내가 나갔으면 건드리지 않음
                         try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-                        resumeOnce();
                     }, 6000);
-                } else {
-                    resumeOnce();
                 }
-            } catch (e) {
-                resumeOnce();
-            }
+            } catch (e) {}
         }
 
         function initSpeechRecognition() {
@@ -2764,12 +2759,13 @@
             updateVoiceVisualState();
 
             clearTimeout(awakeTimeout);
+            // v4.4: 듣기 창을 4.5초로 단축 (기존 9초 -> 말하지 않으면 바로 닫힘)
             awakeTimeout = setTimeout(() => {
                 deactivateAwakeCommandWindow();
                 if (!isStandbyMode && recognition) {
                     try { recognition.stop(); } catch (e) {}
                 }
-            }, 9000);
+            }, 4500);
         }
 
         function deactivateAwakeCommandWindow() {
@@ -2969,13 +2965,29 @@
                 return `소변 기저귀 체크했습니다`;
             }
 
+            // 🌙 v4.4: 수면 "길이" 인식 — "낮잠 1시간 잤어" · "두시간 낮잠" · "낮잠 1시간반" · "밤잠 8시간 잤어"
+            //    (시작 판정보다 먼저 검사: "낮잠 1시간"을 "낮잠" 시작으로 오인하지 않도록)
+            const isSleepTalk = /(낮잠|밤잠|잠|수면|잤)/.test(normalized);
+            const sleepDurationMin = isSleepTalk ? parseSleepDurationMinutes(normalized) : 0;
+            if (sleepDurationMin > 0 && sleepDurationMin <= 1440) {
+                const sleepLabel = buildSleepLabel(normalized);
+                exec(() => addRecord('sleep', { durationMin: sleepDurationMin, note: sleepLabel || '수면 완료', method: sourceLabel }));
+                return `${sleepLabel || '낮잠'} ${formatSleepMinutes(sleepDurationMin)}체크했습니다`;
+            }
+
             // 🌙 수면 종료: "낮잠 끝났어" · "두번째 낮잠 끝" · "밤잠 끝" · "일어났어" · "기상" · "잠 깼어"
             //    (종료 판정을 시작보다 먼저: "낮잠 끝"을 "낮잠"으로 오인하지 않도록)
             const sleepEndRegex = /(일어났|기상|깼어|잠\s*깼|눈\s*떴|다\s*잤|수면\s*(?:종료|끝)|(?:낮잠|밤잠|잠|수면)\s*(?:이|은|는)?\s*(?:끝|끝났|종료))/;
             if (sleepEndRegex.test(normalized)) {
                 const wasSleeping = !!activeSleepStart;
-                exec(() => endSleep());
-                return wasSleeping ? `기상 시간 체크했습니다` : `수면 중인 기록이 없습니다`;
+                if (wasSleeping) {
+                    exec(() => endSleep());
+                    return `기상 시간 체크했습니다`;
+                }
+                // v4.4: 타이머를 깜빡 잊었어도 "수면 중인 기록이 없습니다"로 거절하지 않고
+                //       기본 60분 낮잠으로 기록 (아기가 이미 잔 시간을 그냥 버리지 않음)
+                exec(() => addRecord('sleep', { durationMin: 60, note: '낮잠 완료', method: sourceLabel }));
+                return '낮잠 완료(60분) 체크했습니다';
             }
             // 🌙 수면 시작: "낮잠" · "낮잠 자" · "첫번째/두번째/세번째 낮잠시작" · "밤잠 시작" · "잠들었어" · "재웠어" · "취침"
             const sleepStartRegex = /(잠들|낮잠|밤잠|재웠|재우|잔다|잠자|자요|취침|수면\s*시작|잘래|잘게)/;
@@ -2992,6 +3004,46 @@
         }
 
         // v4.3: 수면 메모 생성 ("첫번째/두번째/세번째 낮잠", "밤잠")
+        // v4.4: "1시간", "한시간", "두시간", "1시간반", "40분" 같은 수면 길이를 분으로 해석
+        function parseSleepDurationMinutes(text) {
+            const t = normalizeKoreanNumbers((text || '').replace(/\s+/g, ' '));
+            // 1) "8시간", "1시간반", "1시간 30분"
+            let m = t.match(/(\d+)\s*시간\s*(반|\d+\s*분)?/);
+            if (m) {
+                let mins = parseInt(m[1], 10) * 60;
+                if (m[2]) {
+                    if (/반/.test(m[2])) mins += 30;
+                    else {
+                        const sub = parseInt(m[2], 10);
+                        if (sub > 0 && sub < 60) mins += sub;
+                    }
+                }
+                return mins;
+            }
+            // 2) "한시간"=60 · "두시간"=120 · "세시간"=180 ("한시간반"=90)
+            m = t.match(/(한|두|세|네|다섯)\s*시간\s*(반)?/);
+            if (m) {
+                const hours = { '한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5 }[m[1]] || 0;
+                return hours * 60 + (m[2] ? 30 : 0);
+            }
+            // 3) "반시간" = 30분
+            if (/반\s*시간/.test(t)) return 30;
+            // 4) "40분", "30분"
+            m = t.match(/(\d+)\s*분/);
+            if (m) return parseInt(m[1], 10);
+            return 0;
+        }
+
+        // v4.4: 수면 길이를 말할 때 쓰는 문구 (예: 60 -> "1시간 ", 90 -> "1시간 30분 ", 40 -> "40분 ")
+        function formatSleepMinutes(mins) {
+            const v = Math.max(1, Math.round(Number(mins) || 0));
+            if (v >= 60) {
+                const h = Math.floor(v / 60);
+                const mm = v % 60;
+                return `${h}시간 ` + (mm ? `${mm}분 ` : '');
+            }
+            return `${v}분 `;
+        }
         function buildSleepLabel(text) {
             const t = (text || '').replace(/\s+/g, ' ');
             if (/첫\s*번째|첫째/.test(t)) return '첫 번째 낮잠';
