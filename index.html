@@ -615,15 +615,19 @@
                     사회적 미소를 짓고 "아~ 우~" 옹알이를 시작해요!
                 </h3>
 
-                <!-- 시기별 권장 수유/수면 수치 그리드 -->
-                <div class="grid grid-cols-3 gap-1.5 mb-2.5">
+                <!-- 시기별 권장 수유/이유식/수면 수치 그리드 -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2.5">
                     <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
-                        <div class="text-[0.7rem] font-extrabold text-slate-500">1회 권장량</div>
+                        <div class="text-[0.7rem] font-extrabold text-slate-500">1회 수유량</div>
                         <div id="guide-single-feed" class="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5">120~160ml</div>
                     </div>
                     <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
                         <div class="text-[0.7rem] font-extrabold text-slate-500">하루 총 수유</div>
                         <div id="guide-daily-feed" class="text-xs sm:text-sm font-black mt-0.5">720~960ml</div>
+                    </div>
+                    <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
+                        <div class="text-[0.7rem] font-extrabold text-slate-500">이유식 권장</div>
+                        <div id="guide-solid-rec" class="text-xs sm:text-sm font-black text-orange-600 dark:text-orange-400 mt-0.5">시작 전</div>
                     </div>
                     <div class="p-2 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-center">
                         <div class="text-[0.7rem] font-extrabold text-slate-500">권장 수면</div>
@@ -940,6 +944,7 @@
                 recSingleMl: 90,
                 dailyFeed: '500~750ml',
                 sleepHours: '16~18시간',
+                solidGuide: '시작 전 (수유만)',
                 behaviors: [
                     '2~3시간 간격으로 하루 8~12회 자주 수유를 찾아요.',
                     '배냇짓(무의식 미소)을 짓고 20~30cm 거리 얼굴에 초점을 맞춰요.',
@@ -957,6 +962,7 @@
                 recSingleMl: 140,
                 dailyFeed: '720~960ml',
                 sleepHours: '15~17시간',
+                solidGuide: '시작 전 (수유만)',
                 behaviors: [
                     '엄마 아빠와 눈을 맞추며 환하게 웃는 사회적 미소가 나타나요.',
                     '목청을 가다듬듯 "아~", "우~" 모음 옹알이를 시작해요.',
@@ -974,6 +980,7 @@
                 recSingleMl: 180,
                 dailyFeed: '800~1000ml',
                 sleepHours: '14~16시간',
+                solidGuide: '준비기 (4개월 말~)',
                 behaviors: [
                     '목을 90도 가까이 안정적으로 가누고 소리 나는 쪽으로 고개를 돌려요.',
                     '자기 손을 발견해 쳐다보고 주먹을 입에 넣어 빨기 시작해요.',
@@ -991,6 +998,7 @@
                 recSingleMl: 200,
                 dailyFeed: '850~1000ml',
                 sleepHours: '13~15시간',
+                solidGuide: '초기 1회 (30~80g)',
                 behaviors: [
                     '몸을 뒤집고 되집으며 옹알이 소리가 크고 다양해져요.',
                     '어른이 먹는 음식을 뚫어지게 쳐다보며 입맛을 다시기도 해요.',
@@ -1008,6 +1016,7 @@
                 recSingleMl: 220,
                 dailyFeed: '600~850ml + 이유식',
                 sleepHours: '12~14시간',
+                solidGuide: '중·후기 2~3회 (80~150g)',
                 behaviors: [
                     '허리를 펴고 혼자 앉아 놀며 배밀이·네발기기를 시작해요.',
                     '"엄마", "맘마" 같은 의미 있는 첫 단어를 말하기 시작해요.',
@@ -1905,6 +1914,8 @@
             document.getElementById('guide-single-feed').textContent = stage.singleFeed;
             document.getElementById('guide-daily-feed').textContent = stage.dailyFeed;
             document.getElementById('guide-sleep-rec').textContent = stage.sleepHours;
+            const solidRecEl = document.getElementById('guide-solid-rec');
+            if (solidRecEl) solidRecEl.textContent = stage.solidGuide || '시작 전';
             document.getElementById('guide-care-tip').textContent = stage.careTip;
 
             // 👶 이 시기 주요 발달 및 행동
