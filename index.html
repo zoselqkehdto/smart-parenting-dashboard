@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     스마트 육아 음성 대시보드 v5.0 (v4.7 merged 기반 + 열·약·해열제 용량/교차복용 가이드)
+     스마트 육아 음성 대시보드 v5.1 (v5.0 + 자연스러운 체온 음성 인식 · 체온별 즉각 대처 알림)
+     v5.1:
+       - 🎙️ "36.6도야"·"38도야"·"38.5도"·"지금 37.8도"처럼 '열/체온' 없이 숫자+도/℃만 말해도 체온으로 자동 인식
+       - ⌨️ 실시간 음성 인식 키워드 필터에 숫자+도 패턴 포함 -> 말하는 즉시 반응
+       - 🚨 체온 기록 즉시 개월수(D+)·체온별 대처 가이드 모달 + TTS 핵심 안내 + [💊 해열제 가이드 바로 보기]
      v5.0:
        - 🌡️ 열 체크(체온 type:'temp') 기록 · 빠른 버튼 36.5/37.5/38.0/38.5/39.0 · ±0.1 조절 · 메모
        - 💊 약 투약(type:'med') · 일반 약 원터치(아침/점심/저녁/자기전) + 직접 입력
@@ -46,7 +50,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
     <link rel="manifest" href="manifest.json">
-    <title>스마트 육아 음성 대시보드 v5.0 (수유·이유식·기저귀·잠·열·약·해열제 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v5.1 (수유·이유식·기저귀·잠·열·약·해열제 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -809,7 +813,7 @@
             </section>
 
             <!-- 4-1. 💊 해열제 용량 · 교차복용 가이드 -->
-            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
+            <section id="fever-guide-section" class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border scroll-mt-24">
                 <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
                     <h3 class="text-sm sm:text-base font-black">💊 해열제 용량 · 교차복용 가이드</h3>
                     <div class="flex items-center gap-1.5">
@@ -932,6 +936,27 @@
             </section>
         </div>
     </main>
+
+    <!-- v5.1: 🌡️ 체온 기록 즉시 대처 알림 모달 -->
+    <div id="temp-care-modal" role="alertdialog" aria-modal="true" aria-labelledby="temp-care-title" class="fixed inset-0 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4" style="z-index:60;" onclick="if (event.target === this) closeTempCareAlert()">
+        <div id="temp-care-card" class="w-full max-w-md rounded-3xl border-2 shadow-2xl p-5 bg-rose-600 text-white border-rose-700">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div id="temp-care-badge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.7rem] font-black bg-white/20 text-white">🚨 긴급 진료 필요</div>
+                    <h3 id="temp-care-title" class="mt-1.5 text-lg sm:text-xl font-black leading-tight">체온 38.5℃</h3>
+                    <div id="temp-care-age" class="mt-1 text-xs sm:text-sm font-extrabold opacity-90">👶 D+45 · 생후 1개월</div>
+                </div>
+                <button type="button" id="temp-care-close-btn" onclick="closeTempCareAlert()" aria-label="대처 알림 닫기" class="p-2 rounded-xl active:scale-95 transition shrink-0 bg-white/20 text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <p id="temp-care-message" class="mt-3 text-sm sm:text-base font-extrabold leading-relaxed whitespace-pre-line"></p>
+            <div class="mt-4 space-y-2">
+                <button type="button" id="temp-care-guide-btn" onclick="openFeverGuideFromTempAlert()" class="w-full py-3 rounded-2xl font-black text-sm sm:text-base active:scale-[0.98] transition bg-white text-rose-700 hover:bg-rose-50">💊 해열제 가이드 바로 보기</button>
+                <button type="button" id="temp-care-ok-btn" onclick="closeTempCareAlert()" class="w-full py-3 rounded-2xl font-black text-sm sm:text-base active:scale-[0.98] transition bg-black/20 text-white hover:bg-black/30">확인 · 닫기</button>
+            </div>
+        </div>
+    </div>
 
     <!-- 모달 1: 아기 프로필 & D+ 설정 -->
     <div id="profile-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs hidden items-center justify-center p-4">
@@ -1541,6 +1566,144 @@
             return { label: '정상', cls: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900', toastType: 'temp' };
         }
 
+        // ---------- v5.1: 🌡️ 체온 기록 즉시 대처 가이드 (개월수·체온 기준) ----------
+        let lastTempCareGuide = null;
+
+        function getTempCareGuide(temp, ageInfo) {
+            const t = Math.round((Number(temp) || 0) * 10) / 10;
+            const info = ageInfo || getBabyAgeInfo();
+            const isUnder3 = info.group === 'under3';
+            const ageLabel = `👶 D+${info.dDays} · ` + (info.months === 0 ? '신생아(0개월)' : `생후 ${info.months}개월`) + (isUnder3 ? ' (생후 3개월 미만)' : '');
+            let g;
+            if (isUnder3 && t >= 38.0) {
+                g = {
+                    key: 'emergency',
+                    badge: '🚨 긴급 진료 필요',
+                    title: `생후 3개월 미만 · ${t.toFixed(1)}℃`,
+                    message: '🚨 긴급 진료 필요! 생후 3개월 미만 아기가 38℃ 이상 열이 나면 임의로 해열제를 먹이지 말고 즉시 소아과·응급실로 가세요.',
+                    spoken: '긴급 진료가 필요합니다. 생후 3개월 미만 아기가 38도 이상 열이 나면 임의로 해열제를 먹이지 말고 즉시 소아과나 응급실로 가세요.',
+                    cardCls: 'bg-rose-700 text-white border-rose-800',
+                    badgeCls: 'bg-white/25 text-white',
+                    closeCls: 'bg-white/20 text-white',
+                    guideCls: 'bg-white text-rose-700 hover:bg-rose-50',
+                    okCls: 'bg-rose-950/50 text-white hover:bg-rose-950/70'
+                };
+            } else if (t >= 39.0) {
+                g = {
+                    key: 'high',
+                    badge: '🚨 고열 주의 (39.0℃ 이상)',
+                    title: `체온 ${t.toFixed(1)}℃ — 고열!`,
+                    message: '🚨 고열 주의! 아이가 축 처지거나 경련·호흡곤란·탈수(소변 6시간 이상 없음)가 보이면 즉시 병원에 가세요. 아래 해열제 용량·교차복용 가이드를 확인하세요.',
+                    spoken: '고열 주의! 아이가 축 처지거나 경련, 호흡곤란, 탈수가 보이면 즉시 병원에 가세요. 해열제 용량과 교차복용 가이드를 확인하세요.',
+                    cardCls: 'bg-rose-600 text-white border-rose-700',
+                    badgeCls: 'bg-white/25 text-white',
+                    closeCls: 'bg-white/20 text-white',
+                    guideCls: 'bg-white text-rose-700 hover:bg-rose-50',
+                    okCls: 'bg-rose-900/40 text-white hover:bg-rose-900/60'
+                };
+            } else if (t >= 38.0) {
+                g = {
+                    key: 'fever',
+                    badge: '🌡️ 발열 (38.0℃+)',
+                    title: `체온 ${t.toFixed(1)}℃ — 발열`,
+                    message: '🌡️ 발열 (38.0℃+) — 아이가 힘들어하거나 처지면 개월수·몸무게에 맞는 해열제를 고려하고, 얇은 옷과 미지근한 수분 보충을 도와주세요.',
+                    spoken: '발열 단계입니다. 아이가 힘들어하거나 처지면 개월수와 몸무게에 맞는 해열제를 고려하고, 얇은 옷과 미지근한 수분 보충을 도와주세요.',
+                    cardCls: 'bg-orange-600 text-white border-orange-700',
+                    badgeCls: 'bg-white/25 text-white',
+                    closeCls: 'bg-white/20 text-white',
+                    guideCls: 'bg-white text-orange-700 hover:bg-orange-50',
+                    okCls: 'bg-orange-900/40 text-white hover:bg-orange-900/60'
+                };
+            } else if (t >= 37.5) {
+                g = {
+                    key: 'mild',
+                    badge: '🌤️ 미열 단계',
+                    title: `체온 ${t.toFixed(1)}℃ — 미열`,
+                    message: '🌤️ 미열 단계 — 1~2시간 뒤 체온을 다시 재보고, 수분을 자주 먹여주세요.',
+                    spoken: '미열 단계입니다. 1시간에서 2시간 뒤 체온을 다시 재보고, 수분을 자주 먹여주세요.',
+                    cardCls: 'bg-amber-400 text-amber-950 border-amber-500',
+                    badgeCls: 'bg-amber-950/15 text-amber-950',
+                    closeCls: 'bg-amber-950/15 text-amber-950',
+                    guideCls: 'bg-amber-950 text-white hover:bg-amber-900',
+                    okCls: 'bg-amber-950/15 text-amber-950 hover:bg-amber-950/25'
+                };
+            } else if (t >= 36.0) {
+                g = {
+                    key: 'normal',
+                    badge: '😊 정상 체온',
+                    title: `체온 ${t.toFixed(1)}℃ — 정상`,
+                    message: '😊 정상 체온입니다! 편안하게 컨디션만 살펴봐 주세요.',
+                    spoken: '정상 체온입니다. 편안하게 컨디션만 살펴봐 주세요.',
+                    cardCls: 'bg-emerald-600 text-white border-emerald-700',
+                    badgeCls: 'bg-white/25 text-white',
+                    closeCls: 'bg-white/20 text-white',
+                    guideCls: 'bg-white text-emerald-700 hover:bg-emerald-50',
+                    okCls: 'bg-emerald-900/40 text-white hover:bg-emerald-900/60'
+                };
+            } else {
+                g = {
+                    key: 'low',
+                    badge: '⚠️ 저체온 주의',
+                    title: `체온 ${t.toFixed(1)}℃ — 저체온`,
+                    message: '⚠️ 저체온 주의 — 체온이 36.0℃ 미만이에요. 몸을 따뜻하게 해주고 1~2시간 뒤 다시 재보세요. 처지거나 잘 안 먹으면 소아과에 문의하세요.',
+                    spoken: '저체온 주의. 체온이 36도 미만입니다. 몸을 따뜻하게 해주고 다시 재보세요. 처지거나 잘 안 먹으면 소아과에 문의하세요.',
+                    cardCls: 'bg-sky-700 text-white border-sky-800',
+                    badgeCls: 'bg-white/25 text-white',
+                    closeCls: 'bg-white/20 text-white',
+                    guideCls: 'bg-white text-sky-700 hover:bg-sky-50',
+                    okCls: 'bg-sky-950/50 text-white hover:bg-sky-950/70'
+                };
+            }
+            g.temp = t;
+            g.ageInfo = info;
+            g.ageLabel = ageLabel;
+            return g;
+        }
+
+        function showTempCareAlert(temp) {
+            const guide = getTempCareGuide(temp, getBabyAgeInfo());
+            lastTempCareGuide = guide;
+            const modal = document.getElementById('temp-care-modal');
+            if (!modal) return guide;
+            const card = document.getElementById('temp-care-card');
+            const badge = document.getElementById('temp-care-badge');
+            const title = document.getElementById('temp-care-title');
+            const ageEl = document.getElementById('temp-care-age');
+            const msgEl = document.getElementById('temp-care-message');
+            const closeBtn = document.getElementById('temp-care-close-btn');
+            const guideBtn = document.getElementById('temp-care-guide-btn');
+            const okBtn = document.getElementById('temp-care-ok-btn');
+            if (card) card.className = `w-full max-w-md rounded-3xl border-2 shadow-2xl p-5 ${guide.cardCls}`;
+            if (badge) { badge.className = `inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.7rem] font-black ${guide.badgeCls}`; badge.textContent = guide.badge; }
+            if (title) title.textContent = guide.title;
+            if (ageEl) ageEl.textContent = guide.ageLabel;
+            if (msgEl) msgEl.textContent = guide.message;
+            if (closeBtn) closeBtn.className = `p-2 rounded-xl active:scale-95 transition shrink-0 ${guide.closeCls}`;
+            if (guideBtn) guideBtn.className = `w-full py-3 rounded-2xl font-black text-sm sm:text-base active:scale-[0.98] transition ${guide.guideCls}`;
+            if (okBtn) okBtn.className = `w-full py-3 rounded-2xl font-black text-sm sm:text-base active:scale-[0.98] transition ${guide.okCls}`;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            return guide;
+        }
+
+        function closeTempCareAlert() {
+            const modal = document.getElementById('temp-care-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function openFeverGuideFromTempAlert() {
+            closeTempCareAlert();
+            const section = document.getElementById('fever-guide-section');
+            if (!section) return;
+            try { section.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+            catch (e) { try { section.scrollIntoView(); } catch (e2) {} }
+            section.classList.add('ring-4', 'ring-rose-400');
+            clearTimeout(window._feverGuideHighlightTimer);
+            window._feverGuideHighlightTimer = setTimeout(() => section.classList.remove('ring-4', 'ring-rose-400'), 2400);
+        }
+
         function calcFeverDose(ingId, weightKg) {
             const ing = getFeverIngredient(ingId);
             const w = Number(weightKg) || 0;
@@ -2027,8 +2190,9 @@
         // ---------- 🎙️ 음성/단축어 텍스트 파싱 헬퍼 (체온·약·해열제) ----------
         function extractTempFromText(text) {
             const t = String(text || '');
-            let m = t.match(/(?:체온|체\s*온|열)\s*(?:이|은|는|가|이요|은요|는요)?\s*[:]?\s*(\d{2}(?:\.\d{1,2})?)/);
-            if (!m) m = t.match(/(3[4-9](?:\.\d{1,2})?|4[0-2](?:\.\d{1,2})?)\s*(?:도|℃|°c|°)/i);
+            // v5.1: "36.6도야" · "38도야" · "38.5도" · "지금 37.8도"처럼 '열/체온' 없이 숫자+도/℃만 말해도 인식!
+            let m = t.match(/(?:체온|체\s*온|열)\s*(?:이|은|는|가|이요|은요|는요)?\s*[:]?\s*(\d{2}(?:\.\d+)?)/);
+            if (!m) m = t.match(/(\d{2}(?:\.\d+)?)\s*(?:도|℃|°c|°)/i);
             if (!m) return null;
             const v = parseFloat(m[1]);
             if (!isFinite(v) || v < 34.0 || v > 42.5) return null;
@@ -2876,8 +3040,10 @@
                 const tv = Number(data.temp).toFixed(1);
                 const st = getTempStatus(data.temp);
                 const memoDetail = data.memo ? ` (${data.memo})` : '';
+                // v5.1: 개월수(D+)·체온별 즉각 대처 알림 모달 + TTS 핵심 안내
+                const care = showTempCareAlert(data.temp);
                 showToast(`🌡️ 체온 ${tv}℃ · ${st.label}${memoDetail} 체크 완료!`, 'temp');
-                speakFeedback(`체온 ${tv}도 ${st.label} 기록했습니다.`);
+                speakFeedback(`체온 ${tv}도 ${st.label} 기록했습니다.` + (care && care.spoken ? ' ' + care.spoken : ''));
             } else if (type === 'med') {
                 if (data.kind === 'antipyretic') {
                     const ing = getFeverIngredient(data.ingredient);
@@ -3411,7 +3577,7 @@
         // v4.3: 실제로 쓰는 구어체까지 넓게 인식 ("수유200했어", "똥 쌌어", "쉬했어",
         //       "두번째 낮잠시작", "밤잠 끝났어", "잠 깼어" 등) → 450ms 즉시 확정 대상 판별에도 사용
         function hasCommandKeyword(text) {
-            return /(이유식|이유\s*식|미음|진밥|죽|밥|퓨레|수유|분유|모유|직수|젖|우유|맘마|기저귀|기저기|대변|소변|대소변|응아|응가|오줌|똥|쉬했|쉬야|잠|낮잠|밤잠|잠들|재웠|재우|취침|수면|일어났|기상|깼|갈았|교체|쌌|먹었|먹였|줬|체온|열\s*\d|해열제|아침\s*약|점심\s*약|저녁\s*약|자기\s*전\s*약|취침\s*전\s*약|감기\s*약|콧물\s*약|기침\s*약|약\s*먹|챔프|타이레놀|부루펜|브루펜|맥시부펜|맥시부킨|애니펜|세토펜|콜대원|아세트|이부프로펜|덱시|타노펜|캐롤|유산균|비타민|항생제)/.test(text || '');
+            return /(이유식|이유\s*식|미음|진밥|죽|밥|퓨레|수유|분유|모유|직수|젖|우유|맘마|기저귀|기저기|대변|소변|대소변|응아|응가|오줌|똥|쉬했|쉬야|잠|낮잠|밤잠|잠들|재웠|재우|취침|수면|일어났|기상|깼|갈았|교체|쌌|먹었|먹였|줬|체온|열\s*\d|해열제|아침\s*약|점심\s*약|저녁\s*약|자기\s*전\s*약|취침\s*전\s*약|감기\s*약|콧물\s*약|기침\s*약|약\s*먹|챔프|타이레놀|부루펜|브루펜|맥시부펜|맥시부킨|애니펜|세토펜|콜대원|아세트|이부프로펜|덱시|타노펜|캐롤|유산균|비타민|항생제|\d{2}(?:\.\d+)?\s*(?:도|℃|°c|°C|°))/.test(text || '');
         }
 
         // v4.3: 450ms 중간 결과 확정 타이머 제어
@@ -3667,11 +3833,13 @@
                     // iOS Safari에서 onend가 오지 않아 speechSynthesis.speaking 이 계속 true 로 남는 경우만 정리
                     // + 그 경우에도 호출대기는 워치독에서 복원
                     const myToken = ++ttsSpeakToken;
+                    // v5.1: 체온 대처 안내처럼 긴 문장은 다 읽을 때까지 워치독을 넉넉히 (글자당 0.2초, 6~24초)
+                    const ttsWatchdogMs = Math.min(24000, Math.max(6000, Math.ceil(String(spokenMessage || '').length * 200)));
                     setTimeout(() => {
                         if (myToken !== ttsSpeakToken) return;   // 그 사이 새 안내가 나갔으면 건드리지 않음
                         try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
                         restoreStandbyIfNeeded();
-                    }, 6000);
+                    }, ttsWatchdogMs);
                 } else {
                     // TTS 꺼짐 -> 바로 호출대기 복원(마이크는 실행 쿨다운 끝난 뒤 다시 염)
                     restoreStandbyIfNeeded();
@@ -4086,7 +4254,8 @@
             if (tempVal !== null) {
                 const st = getTempStatus(tempVal);
                 exec(() => addRecord('temp', { temp: tempVal, memo: '', method: sourceLabel }));
-                return `체온 ${tempVal.toFixed(1)}도 ${st.label} 기록했습니다`;
+                const care = lastTempCareGuide || getTempCareGuide(tempVal, getBabyAgeInfo());
+                return `체온 ${tempVal.toFixed(1)}도 ${st.label} 기록했습니다.` + (care && care.spoken ? ' ' + care.spoken : '');
             }
 
             // 💊 약 · 해열제: 수유의 '먹었'보다 먼저 검사!
