@@ -4121,7 +4121,7 @@
                     doseMl, concMgPerMl: conc, doseMg: round1(doseMl * conc),
                     memo: '', method: sourceLabel
                 }));
-                return `${productName} ${ing.name} ${doseMl}밀리리터 해열제 체크했습니다`;
+                return `${prod ? `${prod.name} ${ing.name}` : ing.name} ${doseMl}밀리리터 해열제 체크했습니다`;
             }
             const generalMedName = matchGeneralMedText(normalized);
             if (generalMedName) {
