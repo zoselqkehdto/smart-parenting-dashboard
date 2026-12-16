@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     스마트 육아 음성 대시보드 v4.7 (merged)
+     스마트 육아 음성 대시보드 v5.0 (v4.7 merged 기반 + 열·약·해열제 용량/교차복용 가이드)
+     v5.0:
+       - 🌡️ 열 체크(체온 type:'temp') 기록 · 빠른 버튼 36.5/37.5/38.0/38.5/39.0 · ±0.1 조절 · 메모
+       - 💊 약 투약(type:'med') · 일반 약 원터치(아침/점심/저녁/자기전) + 직접 입력
+       - 🔥 해열제: 성분 3종(아세트아미노펜·이부프로펜·덱시부프로펜) + 시중 제품 선택(챔프 빨강/파랑·타이레놀·콜대원 키즈펜·세토펜·부루펜·맥시부펜·맥시부키즈·애니펜 등)
+       - 📊 개월수·몸무게(kg)별 1회 용량(mg/mL) · 하루 최대 허용량 · 오늘 먹은 양 · 남은 가능량
+       - 🚫 하루 최대 횟수/용량 도달 시 "더 이상 먹이면 안 돼요!" 빨간 경고
+       - 🔄 실시간 교차복용 가능 여부·남은 시간 + 초보 엄마용 교차복용 방법·시간표 예시
+       - 🎙️ 음성/URL 단축어: "열 38.2도", "빨간 챔프 먹었어", "맥시부펜 5ml", "점심약 먹었어", ?cmd=열38.2, ?cmd=아세트아미노펜5 등
+       - 🕘 타임라인 🌡️ 체온 · 💊 약·해열제 필터 및 수정/삭제
+     v4.7 (merged)
      base : smart-parenting-dashboard-v4.3-merged.html (기능 전부 유지)
      voice: mini-apps/smart-parenting-dashboard/index.html 의 음성 개선 모듈 병합
             - 중복 기록 방지: 1.5초 쿨다운 + 동일 문장 5초 디바운스 + resultIndex 추적
@@ -36,7 +46,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
     <link rel="manifest" href="manifest.json">
-    <title>스마트 육아 음성 대시보드 v4.7 (수유·이유식·기저귀·잠 & D+ 가이드)</title>
+    <title>스마트 육아 음성 대시보드 v5.0 (수유·이유식·기저귀·잠·열·약·해열제 가이드)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -450,6 +460,18 @@
                     <button onclick="runVoiceChip('지금 잠들었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 font-extrabold transition">
                         "잠들었어"
                     </button>
+                    <button onclick="runVoiceChip('열 38.2도')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 font-extrabold transition">
+                        "열 38.2도"
+                    </button>
+                    <button onclick="runVoiceChip('빨간 챔프 먹었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-extrabold transition">
+                        "빨간 챔프 먹었어"
+                    </button>
+                    <button onclick="runVoiceChip('맥시부펜 5ml')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-800 dark:text-purple-200 font-extrabold transition">
+                        "맥시부펜 5ml"
+                    </button>
+                    <button onclick="runVoiceChip('점심약 먹었어')" class="shrink-0 text-[0.7rem] px-2.5 py-1 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-violet-800 dark:text-violet-200 font-extrabold transition">
+                        "점심약 먹었어"
+                    </button>
                 </div>
             </section>
 
@@ -550,6 +572,28 @@
                 </div>
             </div>
 
+            <!-- 🌡️ 최근 체온 · 💊 오늘 투약 요약 바 -->
+            <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-sky-50 to-blue-50 dark:from-sky-950/40 dark:to-blue-950/40 border border-sky-200 dark:border-sky-900/50 flex items-center justify-between gap-2 text-xs font-black shadow-sm">
+                    <div class="flex items-center gap-1.5 text-slate-800 dark:text-slate-100 flex-wrap">
+                        <span class="text-base">🌡️</span>
+                        <span>최근 체온:</span>
+                        <span id="summary-temp-value" class="text-sky-700 dark:text-sky-300 text-sm font-black">—</span>
+                        <span id="summary-temp-status" class="px-2 py-0.5 rounded-full bg-white dark:bg-night-card border border-sky-200 dark:border-sky-900 text-slate-500 text-[0.7rem] font-black">기록 없음</span>
+                    </div>
+                    <span id="summary-temp-elapsed" class="text-[0.7rem] font-extrabold text-slate-500 shrink-0">-</span>
+                </div>
+                <div class="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-violet-50 to-fuchsia-50 dark:from-violet-950/40 dark:to-fuchsia-950/40 border border-violet-200 dark:border-violet-900/50 flex items-center justify-between gap-2 text-xs font-black shadow-sm">
+                    <div class="flex items-center gap-1.5 text-slate-800 dark:text-slate-100 min-w-0 flex-wrap">
+                        <span class="text-base">💊</span>
+                        <span>오늘 투약:</span>
+                        <span id="summary-med-count" class="text-violet-700 dark:text-violet-300 text-sm font-black shrink-0">0회</span>
+                        <span id="summary-med-last" class="text-[0.7rem] font-extrabold text-slate-500">기록 없음</span>
+                    </div>
+                    <span id="summary-med-warning" class="hidden px-2 py-0.5 rounded-full bg-rose-600 text-white text-[0.7rem] font-black shrink-0">🚫 한도 도달</span>
+                </div>
+            </div>
+
             <!-- 3. 원터치 빠른 기록 패널 -->
             <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border space-y-2.5">
                 
@@ -606,6 +650,74 @@
                             <option value="큐브">큐브</option>
                         </select>
                         <input type="text" id="solid-memo-input" placeholder="메뉴 메모 (선택) 예: 애호박죽" class="col-span-2 px-2.5 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none focus:border-orange-500">
+                    </div>
+                </div>
+
+                <!-- 🌡️ 열 체크(체온) -->
+                <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                        <span class="text-xs sm:text-sm font-black text-sky-600 dark:text-sky-400">🌡️ 열 체크 (체온)</span>
+                        <div class="flex items-center gap-1 flex-wrap">
+                            <button onclick="setQuickTemp(36.5)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">36.5℃</button>
+                            <button onclick="setQuickTemp(37.5)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">37.5℃</button>
+                            <button onclick="setQuickTemp(38.0)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">38.0℃</button>
+                            <button onclick="setQuickTemp(38.5)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">38.5℃</button>
+                            <button onclick="setQuickTemp(39.0)" class="px-2 py-1 rounded-lg text-xs font-black bg-white dark:bg-night-card border border-slate-300 dark:border-night-border">39.0℃</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center justify-between bg-white dark:bg-night-card rounded-2xl p-1 border-2 border-slate-300 dark:border-night-border flex-1">
+                            <button onclick="adjustQuickTemp(-0.1)" class="w-12 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-xs active:scale-90 transition shrink-0">-0.1</button>
+                            <span class="font-black text-lg text-sky-700 dark:text-sky-300"><span id="quick-temp-value">37.5</span><span class="text-xs text-slate-500 ml-0.5">℃</span></span>
+                            <button onclick="adjustQuickTemp(0.1)" class="w-12 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-xs active:scale-90 transition shrink-0">+0.1</button>
+                        </div>
+                        <button onclick="addQuickTempRecord()" class="px-4 sm:px-5 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black text-sm sm:text-base shadow-xs active:scale-95 transition shrink-0">
+                            체온 체크
+                        </button>
+                    </div>
+                    <input type="text" id="temp-memo-input" placeholder="메모 (선택) 예: 이마체온, 목욕 후" class="w-full mt-2 px-2.5 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none focus:border-sky-500">
+                </div>
+
+                <!-- 💊 약 투약 (일반 약 · 해열제) -->
+                <div class="p-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <span class="text-xs sm:text-sm font-black text-violet-600 dark:text-violet-400">💊 약 투약</span>
+                        <span class="text-[0.65rem] font-extrabold text-slate-500">일반 약 · 해열제를 바로 기록</span>
+                    </div>
+                    <!-- 일반 약 원터치 -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <button onclick="addGeneralMed('아침약')" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 font-black text-xs sm:text-sm active:scale-95 transition">아침약</button>
+                        <button onclick="addGeneralMed('점심약')" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 font-black text-xs sm:text-sm active:scale-95 transition">점심약</button>
+                        <button onclick="addGeneralMed('저녁약')" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 font-black text-xs sm:text-sm active:scale-95 transition">저녁약</button>
+                        <button onclick="addGeneralMed('자기전 약')" class="py-2.5 rounded-xl bg-white dark:bg-night-card border-2 border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 font-black text-xs sm:text-sm active:scale-95 transition">자기전 약</button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="med-name-input" placeholder="직접 약 이름/메모 예: 유산균, 시럽 5mL" class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none focus:border-violet-500">
+                        <button onclick="addManualMedRecord()" class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-xs sm:text-sm shadow-xs active:scale-95 transition shrink-0">약 체크</button>
+                    </div>
+
+                    <!-- 🔥 해열제 투약 -->
+                    <div class="p-2.5 rounded-xl bg-white/80 dark:bg-night-card/70 border border-rose-200 dark:border-rose-900/60 space-y-2">
+                        <div class="text-[0.7rem] font-black text-rose-600 dark:text-rose-400">🔥 해열제 투약 — 성분 · 시중 제품 선택</div>
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button type="button" id="fever-tab-acet" onclick="selectFeverIngredient('acet')" class="px-1.5 py-2 rounded-xl text-[0.65rem] sm:text-xs font-black border-2 border-slate-300 dark:border-night-border bg-white dark:bg-night-card text-slate-700 dark:text-slate-200 leading-tight">아세트아미노펜</button>
+                            <button type="button" id="fever-tab-ibu" onclick="selectFeverIngredient('ibu')" class="px-1.5 py-2 rounded-xl text-[0.65rem] sm:text-xs font-black border-2 border-slate-300 dark:border-night-border bg-white dark:bg-night-card text-slate-700 dark:text-slate-200 leading-tight">이부프로펜</button>
+                            <button type="button" id="fever-tab-dex" onclick="selectFeverIngredient('dex')" class="px-1.5 py-2 rounded-xl text-[0.65rem] sm:text-xs font-black border-2 border-slate-300 dark:border-night-border bg-white dark:bg-night-card text-slate-700 dark:text-slate-200 leading-tight">덱시부프로펜</button>
+                        </div>
+                        <select id="fever-product-select" onchange="onFeverProductChange(this.value)" class="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-night-card border border-slate-300 dark:border-night-border font-extrabold text-xs outline-none focus:border-rose-500">
+                            <option value="champ_red">챔프 시럽 (빨강 · 아세트아미노펜) · 32mg/mL</option>
+                        </select>
+                        <div id="fever-product-hint" class="text-[0.7rem] font-bold text-slate-500 dark:text-slate-400 leading-snug">몸무게를 입력하면 1회 권장량(mL)이 자동으로 채워져요.</div>
+                        <div class="flex items-center gap-2">
+                            <div class="flex items-center justify-between bg-white dark:bg-night-card rounded-2xl p-1 border-2 border-slate-300 dark:border-night-border flex-1">
+                                <button onclick="adjustFeverDose(-0.5)" class="w-12 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-xs active:scale-90 transition shrink-0">-0.5</button>
+                                <span class="font-black text-lg"><span id="quick-fever-dose">5.0</span><span class="text-xs text-slate-500 ml-0.5">mL</span></span>
+                                <button onclick="adjustFeverDose(0.5)" class="w-12 h-10 rounded-xl bg-slate-200 dark:bg-night-elevated font-black text-xs active:scale-90 transition shrink-0">+0.5</button>
+                            </div>
+                            <button onclick="addFeverMedRecord()" class="px-4 sm:px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm sm:text-base shadow-xs active:scale-95 transition shrink-0">
+                                해열제 체크
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -696,6 +808,52 @@
                 </div>
             </section>
 
+            <!-- 4-1. 💊 해열제 용량 · 교차복용 가이드 -->
+            <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
+                <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <h3 class="text-sm sm:text-base font-black">💊 해열제 용량 · 교차복용 가이드</h3>
+                    <div class="flex items-center gap-1.5">
+                        <label class="text-xs font-black text-slate-600 dark:text-slate-300" for="fever-weight-input">몸무게</label>
+                        <input type="number" id="fever-weight-input" inputmode="decimal" min="1" max="50" step="0.1" oninput="setBabyWeight(this.value)" placeholder="예: 8.5" class="w-20 px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-sm text-right outline-none focus:border-rose-500">
+                        <span class="text-xs font-black text-slate-500">kg</span>
+                    </div>
+                </div>
+                <div id="fever-age-banner"></div>
+                <div id="fever-warning-box" class="hidden mt-2.5"></div>
+                <div id="fever-now-panel" class="space-y-1.5 mt-2"></div>
+                <div id="fever-dose-cards" class="grid grid-cols-1 gap-2 mt-2.5"></div>
+
+                <!-- 초보 엄마를 위한 교차복용 방법 & 시간표 -->
+                <div id="fever-cross-guide" class="mt-2.5 p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border-2 border-indigo-200 dark:border-indigo-900">
+                    <div class="text-xs sm:text-sm font-black text-indigo-800 dark:text-indigo-200 mb-1.5">👩‍🍼 초보 엄마를 위한 교차복용 방법 &amp; 시간표</div>
+                    <ol class="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed">
+                        <li><span class="font-black text-indigo-700 dark:text-indigo-300">①</span> 한 가지 해열제를 먹였는데도 <b>2~3시간 뒤 고열이 계속되고 아이가 힘들어할 때</b>만 고려해요. (일상적으로 번갈아 먹이는 교차복용은 권장하지 않아요 — 꼭 의사·약사와 상의!)</li>
+                        <li><span class="font-black text-indigo-700 dark:text-indigo-300">②</span> <b>서로 다른 계열</b>만 번갈아 먹여요: <b class="text-rose-600 dark:text-rose-400">아세트 계열</b>(빨간 챔프·타이레놀·콜대원 키즈펜) ↔ <b class="text-blue-600 dark:text-blue-400">이부/덱시 계열</b>(파란 챔프·부루펜·맥시부펜).</li>
+                        <li><span class="font-black text-indigo-700 dark:text-indigo-300">③</span> <b>같은 약을 다시 먹일 때 간격</b>을 따로 지켜요: 아세트 계열은 <b>4~6시간</b>, 이부/덱시 계열은 <b>6~8시간</b> 이상!</li>
+                    </ol>
+                    <div class="mt-2 p-2.5 rounded-xl bg-white dark:bg-night-card border border-indigo-200 dark:border-indigo-900 text-[0.7rem] sm:text-xs font-extrabold text-slate-700 dark:text-slate-200 leading-relaxed">
+                        <div class="text-indigo-700 dark:text-indigo-300 font-black mb-1">⏰ 한눈에 보는 시간 예시</div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="px-2 py-1 rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">14:00 빨간 챔프</span>
+                            <span>→</span>
+                            <span class="text-slate-500">(2~3시간 후 열 지속 시)</span>
+                            <span>→</span>
+                            <span class="px-2 py-1 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">16:30 파란 챔프 또는 맥시부펜</span>
+                            <span>→</span>
+                            <span class="text-slate-500">(14:00 기준 4~6시간 후)</span>
+                            <span>→</span>
+                            <span class="px-2 py-1 rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">18:30~20:00 빨간 챔프</span>
+                        </div>
+                    </div>
+                    <div class="mt-2 p-2.5 rounded-xl bg-rose-600 text-white text-xs font-black leading-relaxed">
+                        🚫 절대 금지: 파란 챔프(이부프로펜)와 맥시부펜(덱시부프로펜)은 같은 계열이라 교차복용 절대 금지!
+                    </div>
+                </div>
+
+                <p class="mt-2.5 text-[0.7rem] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-2.5 py-2 leading-relaxed">※ 제품마다 농도가 다르니 먹이기 전 약병·설명서 표를 꼭 확인하세요.</p>
+                <p class="mt-1 text-[0.65rem] font-bold text-slate-400">근거: 식품의약품안전처(2025.12.26) · 질병관리청 해열제 교차복용 안내 기준 · 실제 투약은 의사·약사와 상의하세요.</p>
+            </section>
+
             <!-- 4-2. 위치 기반 D+ 시기별 지역 육아 프로그램 & 지원정보 카드 -->
             <section class="w-full bg-white dark:bg-night-card rounded-3xl p-3.5 sm:p-4 border-2 border-slate-200 dark:border-night-border">
                 <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
@@ -763,6 +921,8 @@
                         <button onclick="filterLogs('solid')" data-filter="solid" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">이유식</button>
                         <button onclick="filterLogs('diaper')" data-filter="diaper" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">기저귀</button>
                         <button onclick="filterLogs('sleep')" data-filter="sleep" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">잠</button>
+                        <button onclick="filterLogs('temp')" data-filter="temp" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">🌡️ 체온</button>
+                        <button onclick="filterLogs('med')" data-filter="med" class="filter-btn px-2 py-1 rounded-lg text-[0.7rem] font-extrabold bg-slate-100 dark:bg-night-elevated text-slate-600">💊 약·해열제</button>
                     </div>
                 </div>
 
@@ -800,6 +960,10 @@
                             <option value="3">셋째 이상</option>
                         </select>
                     </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">몸무게 (kg) — 해열제 용량 계산에 사용</label>
+                    <input type="number" id="input-baby-weight" inputmode="decimal" min="1" max="50" step="0.1" placeholder="예: 8.5" class="w-full px-3.5 py-3 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base outline-none focus:border-rose-500">
                 </div>
                 <button onclick="saveProfile()" class="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-base shadow-sm transition">
                     저장하고 적용하기
@@ -905,6 +1069,21 @@
                         <button onclick="copyShortcutUrl('?cmd=수면시작')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-indigo-300 dark:border-indigo-800 text-left font-extrabold text-xs">
                             🌙 수면 시작 복사<br><span class="text-[10px] text-indigo-600 font-mono">?cmd=수면시작</span>
                         </button>
+                        <button onclick="copyShortcutUrl('?cmd=열38.2')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-sky-300 dark:border-sky-800 text-left font-extrabold text-xs">
+                            🌡️ 체온 38.2℃ 복사<br><span class="text-[10px] text-sky-600 font-mono">?cmd=열38.2</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=점심약')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-violet-300 dark:border-violet-800 text-left font-extrabold text-xs">
+                            💊 점심약 복사<br><span class="text-[10px] text-violet-600 font-mono">?cmd=점심약</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=빨간챔프5')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-rose-300 dark:border-rose-800 text-left font-extrabold text-xs">
+                            🔴 빨간 챔프 5mL<br><span class="text-[10px] text-rose-600 font-mono">?cmd=빨간챔프5</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=파란챔프5')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-blue-300 dark:border-blue-800 text-left font-extrabold text-xs">
+                            🔵 파란 챔프 5mL<br><span class="text-[10px] text-blue-600 font-mono">?cmd=파란챔프5</span>
+                        </button>
+                        <button onclick="copyShortcutUrl('?cmd=맥시부펜5')" class="p-2 rounded-xl bg-white dark:bg-night-card border border-purple-300 dark:border-purple-800 text-left font-extrabold text-xs">
+                            🟣 맥시부펜 5mL<br><span class="text-[10px] text-purple-600 font-mono">?cmd=맥시부펜5</span>
+                        </button>
                     </div>
                 </div>
 
@@ -962,7 +1141,7 @@
                     <input type="number" id="edit-record-amount" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
                 </div>
                 <div id="edit-memo-group" class="hidden">
-                    <label class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">메모 (단계 · 메뉴)</label>
+                    <label id="edit-memo-label" class="block text-xs font-black text-slate-600 dark:text-slate-300 mb-1">메모 (단계 · 메뉴)</label>
                     <input type="text" id="edit-record-memo" placeholder="예: 죽 · 애호박죽" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-night-elevated border-2 border-slate-300 dark:border-night-border font-extrabold text-base">
                 </div>
                 <div class="flex gap-2 pt-2">
@@ -1263,6 +1442,639 @@
             }
         };
 
+
+        // ==========================================
+        // 2-1. 🌡️ 체온 · 💊 약 · 해열제 용량/교차복용 데이터 & 계산 (v5.0)
+        //  근거: 식약처(2025.12.26) · 질병관리청 해열제 교차복용 안내 기준
+        // ==========================================
+        const FEVER_INGREDIENTS = {
+            acet: {
+                id: 'acet', name: '아세트아미노펜', shortName: '아세트',
+                brandHint: '타이레놀 · 빨간 챔프 · 콜대원 키즈펜 · 세토펜',
+                mgPerKgMin: 10, mgPerKgMax: 15,
+                minIntervalH: 4, maxIntervalH: 6, maxDailyDoses: 5, maxMgPerKgDay: 75,
+                concMgPerMl: 32, doseGroup: 'acet', doseGroupLabel: '아세트아미노펜'
+            },
+            ibu: {
+                id: 'ibu', name: '이부프로펜', shortName: '이부',
+                brandHint: '부루펜 · 파란 챔프 · 콜대원 키즈 이부펜',
+                mgPerKgMin: 5, mgPerKgMax: 10,
+                minIntervalH: 6, maxIntervalH: 8, maxDailyDoses: 4, maxMgPerKgDay: 40,
+                concMgPerMl: 20, doseGroup: 'ibudex', doseGroupLabel: '이부·덱시부프로펜'
+            },
+            dex: {
+                id: 'dex', name: '덱시부프로펜', shortName: '덱시',
+                brandHint: '맥시부펜 · 맥시부키즈 · 애니펜',
+                mgPerKgMin: 5, mgPerKgMax: 7,
+                minIntervalH: 6, maxIntervalH: 8, maxDailyDoses: 4, maxMgPerKgDay: 28,
+                concMgPerMl: 12, doseGroup: 'ibudex', doseGroupLabel: '이부·덱시부프로펜'
+            }
+        };
+        const FEVER_INGREDIENT_ORDER = ['acet', 'ibu', 'dex'];
+
+        // 시중 주요 어린이 해열제 제품 (농도는 대표값 — 제품마다 다를 수 있으니 약병·설명서 확인 필수)
+        const FEVER_PRODUCTS = [
+            { id: 'champ_red', ingredient: 'acet', name: '챔프 시럽(빨강)', fullName: '챔프 시럽 (빨강 · 아세트아미노펜)', concMgPerMl: 32 },
+            { id: 'tylenol', ingredient: 'acet', name: '어린이 타이레놀 현탁액', fullName: '어린이 타이레놀 현탁액 (아세트아미노펜)', concMgPerMl: 32 },
+            { id: 'coldawon_kidspen', ingredient: 'acet', name: '콜대원 키즈펜 시럽', fullName: '콜대원 키즈펜 시럽 (아세트아미노펜)', concMgPerMl: 32 },
+            { id: 'setofen', ingredient: 'acet', name: '세토펜 현탁액', fullName: '세토펜 현탁액 (아세트아미노펜)', concMgPerMl: 32 },
+            { id: 'champ_blue', ingredient: 'ibu', name: '챔프 이부펜 시럽(파랑)', fullName: '챔프 이부펜 시럽 (파랑 · 이부프로펜)', concMgPerMl: 20 },
+            { id: 'burufen', ingredient: 'ibu', name: '어린이 부루펜 시럽', fullName: '어린이 부루펜 시럽 (이부프로펜)', concMgPerMl: 20 },
+            { id: 'coldawon_kids_ibufen', ingredient: 'ibu', name: '콜대원 키즈 이부펜 시럽', fullName: '콜대원 키즈 이부펜 시럽 (이부프로펜)', concMgPerMl: 20 },
+            { id: 'maxibufen', ingredient: 'dex', name: '맥시부펜 시럽', fullName: '맥시부펜 시럽 (덱시부프로펜)', concMgPerMl: 12 },
+            { id: 'maxibukids', ingredient: 'dex', name: '맥시부키즈 시럽', fullName: '맥시부키즈 시럽 (덱시부프로펜)', concMgPerMl: 12 },
+            { id: 'anifen', ingredient: 'dex', name: '애니펜 시럽', fullName: '애니펜 시럽 (덱시부프로펜)', concMgPerMl: 12 }
+        ];
+
+        function getFeverProduct(productId) {
+            return FEVER_PRODUCTS.find(p => p.id === productId) || null;
+        }
+        function getFeverProductsByIngredient(ingId) {
+            return FEVER_PRODUCTS.filter(p => p.ingredient === ingId);
+        }
+        function getFeverIngredient(ingId) {
+            return FEVER_INGREDIENTS[ingId] || FEVER_INGREDIENTS.acet;
+        }
+        function getBabyAgeInfo() {
+            const dDays = calculateDDay();
+            const months = Math.floor(dDays / 30);
+            let group = '6plus';
+            if (dDays < 90) group = 'under3';
+            else if (dDays < 180) group = '4to5';
+            return { dDays, months, group };
+        }
+        function isIngredientAllowedForAge(ingId, ageInfo) {
+            const info = ageInfo || getBabyAgeInfo();
+            if (info.group === 'under3') return false;
+            if (info.group === '4to5') return ingId === 'acet';
+            return true;
+        }
+        function getBabyWeightKg() {
+            const w = parseFloat(profile.weightKg);
+            return (isFinite(w) && w >= 1 && w <= 50) ? w : 0;
+        }
+        function round1(n) { return Math.round((Number(n) || 0) * 10) / 10; }
+        function fmtNum(n) { return String(Math.round(Number(n) * 100) / 100); }
+        function fmtMl(n) { const v = Math.round(Number(n) * 10) / 10; return Number.isInteger(v) ? v.toFixed(1) : String(v); }
+        function getTodayStr() { return formatDateInput(new Date()); }
+        function formatTime12(d) { return new Date(d).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: true }); }
+        function formatMinutesHuman(mins) {
+            const m = Math.max(0, Math.round(mins));
+            if (m < 60) return `${m}분`;
+            return `${Math.floor(m / 60)}시간 ${m % 60}분`;
+        }
+        function formatElapsedLong(ms) {
+            const totalMin = Math.max(0, Math.floor(ms / 60000));
+            if (totalMin < 1) return '방금 전';
+            if (totalMin < 60) return `${totalMin}분 전`;
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            if (h < 24) return m ? `${h}시간 ${m}분 전` : `${h}시간 전`;
+            const d = Math.floor(h / 24);
+            const hh = h % 24;
+            return hh ? `${d}일 ${hh}시간 전` : `${d}일 전`;
+        }
+        function getTempStatus(temp) {
+            const t = Number(temp) || 0;
+            if (t >= 38.0) return { label: '발열 주의', cls: 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900', toastType: 'danger' };
+            if (t >= 37.5) return { label: '미열', cls: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900', toastType: 'warn' };
+            return { label: '정상', cls: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900', toastType: 'temp' };
+        }
+
+        function calcFeverDose(ingId, weightKg) {
+            const ing = getFeverIngredient(ingId);
+            const w = Number(weightKg) || 0;
+            if (w <= 0) return null;
+            const conc = ing.concMgPerMl;
+            const mgMin = ing.mgPerKgMin * w, mgMax = ing.mgPerKgMax * w;
+            const mlMin = mgMin / conc, mlMax = mgMax / conc;
+            const mlMid = ((ing.mgPerKgMin + ing.mgPerKgMax) / 2 * w) / conc;
+            const maxDayMg = ing.maxMgPerKgDay * w;
+            const maxDayMl = maxDayMg / conc;
+            let recMl = Math.round(mlMid * 2) / 2;
+            if (recMl < mlMin) recMl = Math.ceil(mlMin * 10) / 10;
+            if (recMl > mlMax) recMl = Math.floor(mlMax * 10) / 10;
+            return { mgMin, mgMax, mlMin, mlMax, mlMid, maxDayMg, maxDayMl, recMl, conc };
+        }
+
+        function getFeverDayStats(dateStr) {
+            const target = dateStr || getTodayStr();
+            const dayRecs = records.filter(r => r.dateStr === target);
+            const feverRecs = dayRecs.filter(r => r.type === 'med' && r.kind === 'antipyretic' && r.ingredient)
+                .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+            const stats = {};
+            FEVER_INGREDIENT_ORDER.forEach(id => {
+                stats[id] = { count: 0, totalMl: 0, totalMg: 0, lastTime: null, lastTs: 0 };
+            });
+            feverRecs.forEach(r => {
+                const ing = FEVER_INGREDIENTS[r.ingredient];
+                if (!ing) return;
+                const ml = Number(r.doseMl) || 0;
+                const conc = Number(r.concMgPerMl) || ing.concMgPerMl;
+                const ts = new Date(r.timestamp).getTime();
+                const s = stats[r.ingredient];
+                s.count += 1;
+                s.totalMl += ml;
+                s.totalMg += (Number(r.doseMg) || (ml * conc));
+                if (ts > s.lastTs) { s.lastTs = ts; s.lastTime = new Date(r.timestamp); }
+            });
+            return {
+                date: target,
+                stats,
+                feverRecs,
+                ibuDexCount: stats.ibu.count + stats.dex.count,
+                ibuDexTotalMl: stats.ibu.totalMl + stats.dex.totalMl
+            };
+        }
+
+        function evaluateFeverLimits(dateStr) {
+            const target = dateStr || getTodayStr();
+            const w = getBabyWeightKg();
+            const day = getFeverDayStats(target);
+            const result = { exceeded: false, reasons: [], weight: w, day, date: target };
+            if (day.stats.acet.count >= FEVER_INGREDIENTS.acet.maxDailyDoses) {
+                result.exceeded = true;
+                result.reasons.push(`아세트아미노펜 오늘 ${day.stats.acet.count}회 복용 — 하루 최대 ${FEVER_INGREDIENTS.acet.maxDailyDoses}회 도달/초과`);
+            }
+            if (w > 0) {
+                const maxAcet = calcFeverDose('acet', w).maxDayMl;
+                if (day.stats.acet.totalMl >= maxAcet - 1e-9) {
+                    result.exceeded = true;
+                    result.reasons.push(`아세트아미노펜 오늘 ${fmtNum(round1(day.stats.acet.totalMl))}mL 복용 — 하루 최대 ${fmtNum(round1(maxAcet))}mL 도달/초과`);
+                }
+                ['ibu', 'dex'].forEach(id => {
+                    const ing = FEVER_INGREDIENTS[id];
+                    const maxMl = calcFeverDose(id, w).maxDayMl;
+                    if (day.stats[id].count > 0 && day.stats[id].totalMl >= maxMl - 1e-9) {
+                        result.exceeded = true;
+                        result.reasons.push(`${ing.name} 오늘 ${fmtNum(round1(day.stats[id].totalMl))}mL 복용 — 하루 최대 ${fmtNum(round1(maxMl))}mL 도달/초과`);
+                    }
+                });
+            }
+            if (day.ibuDexCount >= FEVER_INGREDIENTS.ibu.maxDailyDoses) {
+                result.exceeded = true;
+                result.reasons.push(`이부·덱시부프로펜 합산 오늘 ${day.ibuDexCount}회 복용 — 하루 최대 ${FEVER_INGREDIENTS.ibu.maxDailyDoses}회 도달/초과`);
+            }
+            return result;
+        }
+
+        // ---------- 🌡️ 체온 · 💊 약 입력 UI ----------
+        function setQuickTemp(v) {
+            quickTempValue = Math.max(34.0, Math.min(42.5, Math.round((Number(v) || 37.5) * 10) / 10));
+            settings.quickTemp = quickTempValue;
+            saveState();
+            const el = document.getElementById('quick-temp-value');
+            if (el) el.textContent = quickTempValue.toFixed(1);
+        }
+        function adjustQuickTemp(delta) { setQuickTemp(quickTempValue + Number(delta || 0)); }
+        function addQuickTempRecord() {
+            const memoEl = document.getElementById('temp-memo-input');
+            const memo = memoEl ? memoEl.value.trim() : '';
+            addRecord('temp', { temp: quickTempValue, memo, method: '원터치' });
+            if (memoEl) memoEl.value = '';
+        }
+        function addGeneralMed(name, method) {
+            const n = String(name || '').trim();
+            if (!n) return;
+            addRecord('med', { kind: 'pill', name: n, memo: '', method: method || '원터치' });
+        }
+        function addManualMedRecord() {
+            const el = document.getElementById('med-name-input');
+            const val = el ? el.value.trim() : '';
+            if (!val) { showToast('약 이름이나 메모를 입력해 주세요. 예: 유산균, 시럽 5mL', 'warn'); return; }
+            addRecord('med', { kind: 'pill', name: val, memo: '', method: '직접 입력' });
+            if (el) el.value = '';
+        }
+        function getDefaultDoseMlFor(ingId) {
+            const w = getBabyWeightKg();
+            if (w > 0) {
+                const c = calcFeverDose(ingId, w);
+                if (c) return c.recMl;
+            }
+            if (ingId === (settings.feverIngredient || 'acet')) return Number(settings.feverDoseMl) || 5;
+            return 5;
+        }
+        function updateFeverDoseDisplay() {
+            const el = document.getElementById('quick-fever-dose');
+            if (el) el.textContent = (Math.round((Number(settings.feverDoseMl) || 0) * 10) / 10).toFixed(1);
+        }
+        function autoSetFeverDose() {
+            const w = getBabyWeightKg();
+            const ingId = settings.feverIngredient || 'acet';
+            if (w > 0) {
+                const c = calcFeverDose(ingId, w);
+                if (c) settings.feverDoseMl = c.recMl;
+            } else if (!(Number(settings.feverDoseMl) > 0)) {
+                settings.feverDoseMl = 5;
+            }
+            updateFeverDoseDisplay();
+        }
+        function adjustFeverDose(delta) {
+            const cur = Number(settings.feverDoseMl) || 0;
+            settings.feverDoseMl = Math.max(0.5, Math.min(30, Math.round((cur + Number(delta || 0)) * 10) / 10));
+            saveState();
+            updateFeverDoseDisplay();
+        }
+        function selectFeverIngredient(ingId) {
+            if (!FEVER_INGREDIENTS[ingId]) return;
+            settings.feverIngredient = ingId;
+            const prods = getFeverProductsByIngredient(ingId);
+            if (!prods.some(p => p.id === settings.feverProductId)) settings.feverProductId = prods[0] ? prods[0].id : '';
+            autoSetFeverDose();
+            saveState();
+            renderFeverInputUI();
+        }
+        function onFeverProductChange(productId) {
+            const p = getFeverProduct(productId);
+            if (!p) return;
+            settings.feverProductId = p.id;
+            settings.feverIngredient = p.ingredient;
+            autoSetFeverDose();
+            saveState();
+            renderFeverInputUI();
+        }
+        function addFeverMedRecord() {
+            const ingId = settings.feverIngredient || 'acet';
+            const ing = getFeverIngredient(ingId);
+            const prod = getFeverProduct(settings.feverProductId);
+            const doseMl = Number(settings.feverDoseMl) || 0;
+            if (!(doseMl > 0 && doseMl <= 30)) { showToast('해열제 투약량(mL)을 확인해 주세요.', 'warn'); return; }
+            const conc = prod ? prod.concMgPerMl : ing.concMgPerMl;
+            const productName = prod ? prod.name : ing.name;
+            addRecord('med', {
+                kind: 'antipyretic', ingredient: ingId, ingredientName: ing.name,
+                productId: prod ? prod.id : '', productName,
+                doseMl: round1(doseMl), concMgPerMl: conc, doseMg: round1(doseMl * conc),
+                memo: '', method: '원터치'
+            });
+        }
+        function syncWeightInputs() {
+            const w = (profile.weightKg === '' || profile.weightKg == null) ? '' : String(profile.weightKg);
+            ['fever-weight-input', 'input-baby-weight'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el && document.activeElement !== el) el.value = w;
+            });
+        }
+        function setBabyWeight(val) {
+            const raw = String(val == null ? '' : val).trim();
+            const w = parseFloat(raw);
+            if (raw === '' || !isFinite(w)) profile.weightKg = '';
+            else profile.weightKg = Math.max(0, Math.min(50, w));
+            syncWeightInputs();
+            autoSetFeverDose();
+            saveState();
+            renderFeverGuide();
+            renderFeverInputUI();
+        }
+
+        function renderFeverInputUI() {
+            const ageInfo = getBabyAgeInfo();
+            // 4~5개월이면 이부/덱시 선택이 저장돼 있어도 아세트로 안내
+            if (ageInfo.group === '4to5' && (settings.feverIngredient === 'ibu' || settings.feverIngredient === 'dex')) {
+                settings.feverIngredient = 'acet';
+                const aps = getFeverProductsByIngredient('acet');
+                if (!aps.some(p => p.id === settings.feverProductId)) settings.feverProductId = aps[0] ? aps[0].id : '';
+                autoSetFeverDose();
+            }
+            FEVER_INGREDIENT_ORDER.forEach(id => {
+                const btn = document.getElementById('fever-tab-' + id);
+                if (!btn) return;
+                const ing = FEVER_INGREDIENTS[id];
+                const allowed = isIngredientAllowedForAge(id, ageInfo);
+                const active = (settings.feverIngredient || 'acet') === id;
+                btn.className = 'px-1.5 py-2 rounded-xl text-[0.65rem] sm:text-xs font-black border-2 transition active:scale-95 leading-tight ' + (
+                    active
+                        ? (allowed ? 'bg-rose-600 border-rose-600 text-white' : 'bg-rose-400 border-rose-400 text-white')
+                        : 'bg-white dark:bg-night-card border-slate-300 dark:border-night-border text-slate-700 dark:text-slate-200'
+                );
+                btn.innerHTML = `${ing.name}${allowed ? '' : `<span class="block text-[0.55rem] font-extrabold">${ageInfo.group === 'under3' ? '3개월 미만 금지' : '6개월 미만 제한'}</span>`}`;
+            });
+            const ingId = settings.feverIngredient || 'acet';
+            const ing = getFeverIngredient(ingId);
+            const prods = getFeverProductsByIngredient(ingId);
+            const sel = document.getElementById('fever-product-select');
+            if (sel) {
+                sel.innerHTML = prods.map(p => `<option value="${p.id}">${p.fullName} · ${p.concMgPerMl}mg/mL</option>`).join('');
+                if (prods.some(p => p.id === settings.feverProductId)) sel.value = settings.feverProductId;
+                else if (prods[0]) { sel.value = prods[0].id; settings.feverProductId = prods[0].id; }
+            }
+            const hint = document.getElementById('fever-product-hint');
+            if (hint) {
+                const w = getBabyWeightKg();
+                const allowed = isIngredientAllowedForAge(ingId, ageInfo);
+                if (!allowed) {
+                    hint.innerHTML = ageInfo.group === 'under3'
+                        ? `<span class="text-rose-600 dark:text-rose-400 font-black">🚨 생후 3개월 미만은 해열제 임의 복용 금지 — 38℃ 이상 시 즉시 소아과 진료!</span>`
+                        : `<span class="text-amber-600 dark:text-amber-400 font-black">⚠️ 생후 6개월 미만은 이부프로펜·덱시부프로펜 사용 제한 — 아세트아미노펜만 가능해요.</span>`;
+                } else if (w > 0) {
+                    const c = calcFeverDose(ingId, w);
+                    hint.innerHTML = `${ing.name} ${ing.concMgPerMl}mg/mL · ${fmtNum(w)}kg 기준 1회 권장 <b>${fmtNum(round1(c.mlMin))}~${fmtNum(round1(c.mlMax))}mL</b> (${ing.mgPerKgMin}~${ing.mgPerKgMax}mg/kg)`;
+                } else {
+                    hint.innerHTML = `${ing.name} ${ing.concMgPerMl}mg/mL · 몸무게를 입력하면 1회 권장량(mL)이 자동으로 채워져요.`;
+                }
+            }
+            updateFeverDoseDisplay();
+        }
+
+        function renderFeverGuide() {
+            const ageInfo = getBabyAgeInfo();
+            const weight = getBabyWeightKg();
+            const today = getTodayStr();
+            const day = getFeverDayStats(today);
+            const limits = evaluateFeverLimits(today);
+            syncWeightInputs();
+
+            const banner = document.getElementById('fever-age-banner');
+            if (banner) {
+                if (ageInfo.group === 'under3') {
+                    banner.innerHTML = `<div class="p-3 rounded-2xl bg-rose-600 text-white border-2 border-rose-700 shadow-sm">
+                        <div class="text-xs sm:text-sm font-black">🚨 생후 3개월 미만(0~89일) — 해열제 임의 복용 금지!</div>
+                        <div class="text-[0.7rem] sm:text-xs font-extrabold mt-1 leading-relaxed">체온 38℃ 이상이면 즉시 소아과 진료를 받으세요. 해열제는 반드시 의사의 지시를 받은 뒤 사용해야 해요.</div>
+                    </div>`;
+                } else if (ageInfo.group === '4to5') {
+                    banner.innerHTML = `<div class="p-2.5 rounded-2xl bg-amber-500/15 border-2 border-amber-400/50 text-amber-900 dark:text-amber-200">
+                        <div class="text-xs sm:text-sm font-black">⚠️ 생후 4~5개월(90~179일): 아세트아미노펜만 가능</div>
+                        <div class="text-[0.7rem] font-extrabold mt-0.5 leading-relaxed">아세트아미노펜 10~15mg/kg · 4~6시간 간격 · 1일 최대 5회. 이부프로펜·덱시부프로펜은 생후 6개월 미만 사용 제한이에요.</div>
+                    </div>`;
+                } else {
+                    banner.innerHTML = `<div class="p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-[0.7rem] sm:text-xs font-extrabold">👶 생후 ${ageInfo.months}개월 (D+${ageInfo.dDays}) · 아세트아미노펜 · 이부프로펜 · 덱시부프로펜 용량 계산 가능</div>`;
+                }
+            }
+
+            // 🚫 하루 최대 용량 경고 박스
+            const warnBox = document.getElementById('fever-warning-box');
+            if (warnBox) {
+                if (limits.exceeded) {
+                    warnBox.classList.remove('hidden');
+                    warnBox.innerHTML = `<div class="p-3.5 rounded-2xl bg-rose-600 text-white border-2 border-rose-700 shadow-md">
+                        <div class="text-sm sm:text-base font-black leading-snug">🚫 오늘 하루 최대 용량(횟수)에 도달했어요! 더 이상 먹이면 안 돼요!</div>
+                        <ul class="mt-1.5 space-y-0.5 text-[0.7rem] sm:text-xs font-extrabold list-disc pl-4">
+                            ${limits.reasons.map(r => `<li>${r}</li>`).join('')}
+                        </ul>
+                        <div class="mt-1.5 text-[0.7rem] font-extrabold text-rose-100">해열제를 더 먹이지 말고, 고열이 계속되면 의사·약사와 상의하세요.</div>
+                    </div>`;
+                } else {
+                    warnBox.classList.add('hidden');
+                    warnBox.innerHTML = '';
+                }
+            }
+
+            // 실시간 복용 현황 + 교차복용 가능 시간
+            renderFeverNowPanel(day, ageInfo, limits);
+
+            // 성분별 용량 카드
+            const doseCards = document.getElementById('fever-dose-cards');
+            if (doseCards) {
+                doseCards.innerHTML = FEVER_INGREDIENT_ORDER.map(id => {
+                    const ing = FEVER_INGREDIENTS[id];
+                    const allowed = isIngredientAllowedForAge(id, ageInfo);
+                    const st = day.stats[id];
+                    const isIbuDex = ing.doseGroup === 'ibudex';
+                    const countShown = isIbuDex ? day.ibuDexCount : st.count;
+                    const maxDoses = ing.maxDailyDoses;
+                    if (!allowed) {
+                        return `<div class="p-2.5 rounded-2xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-xs sm:text-sm font-black text-slate-500">${ing.name}</span>
+                                <span class="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[0.65rem] font-black">${ageInfo.group === 'under3' ? '복용 금지 · 즉시 진료' : '생후 6개월 미만 제한'}</span>
+                            </div>
+                            <p class="text-[0.7rem] font-bold text-slate-500 mt-1">${ageInfo.group === 'under3' ? '생후 3개월 미만은 해열제 임의 복용 금지 — 38℃ 이상 시 즉시 소아과 진료' : '생후 6개월 미만은 이부프로펜 사용 제한 — 아세트아미노펜만 가능해요.'}</p>
+                        </div>`;
+                    }
+                    const calc = weight > 0 ? calcFeverDose(id, weight) : null;
+                    const remaining = calc ? Math.max(0, calc.maxDayMl - st.totalMl) : null;
+                    const pct = calc ? Math.min(100, (st.totalMl / calc.maxDayMl) * 100) : 0;
+                    const overCount = countShown >= maxDoses;
+                    const barCls = pct >= 100 ? 'bg-rose-600' : (pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500');
+                    const borderCls = id === 'acet' ? 'border-rose-200 dark:border-rose-900/70' : (id === 'ibu' ? 'border-sky-200 dark:border-sky-900/70' : 'border-indigo-200 dark:border-indigo-900/70');
+                    const perKgMl = calc ? '' : `${fmtNum(Math.round(ing.mgPerKgMin / ing.concMgPerMl * 100) / 100)}~${fmtNum(Math.round(ing.mgPerKgMax / ing.concMgPerMl * 100) / 100)}mL/kg`;
+                    return `<div class="p-2.5 rounded-2xl bg-slate-100 dark:bg-night-elevated border-2 ${borderCls}">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-xs sm:text-sm font-black">${ing.name}</span>
+                                <span class="text-[0.65rem] font-extrabold text-slate-500">${ing.concMgPerMl}mg/mL 기준 · ${ing.brandHint}</span>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full text-[0.65rem] font-black ${overCount ? 'bg-rose-600 text-white' : 'bg-white dark:bg-night-card border border-slate-300 dark:border-night-border text-slate-600 dark:text-slate-300'}">오늘 ${countShown}/${maxDoses}회${isIbuDex ? ' (이부+덱시 합산)' : ''}</span>
+                        </div>
+                        <div class="mt-1.5 grid grid-cols-2 gap-1.5 text-[0.7rem] font-extrabold">
+                            <div class="p-1.5 rounded-lg bg-white dark:bg-night-card border border-slate-200 dark:border-night-border">
+                                <div class="text-slate-500">1회 용량${calc ? ` (${fmtNum(weight)}kg)` : ' (체중당)'}</div>
+                                <div class="text-slate-800 dark:text-slate-100">${calc ? `${fmtNum(round1(calc.mgMin))}~${fmtNum(round1(calc.mgMax))}mg` : `${ing.mgPerKgMin}~${ing.mgPerKgMax}mg/kg`}</div>
+                                <div class="text-indigo-600 dark:text-indigo-300">${calc ? `참고 ${fmtNum(round1(calc.mlMin))}~${fmtNum(round1(calc.mlMax))}mL` : `참고 ${perKgMl}`}</div>
+                            </div>
+                            <div class="p-1.5 rounded-lg bg-white dark:bg-night-card border border-slate-200 dark:border-night-border">
+                                <div class="text-slate-500">복용 간격 · 횟수</div>
+                                <div class="text-slate-800 dark:text-slate-100">${ing.minIntervalH}~${ing.maxIntervalH}시간 간격</div>
+                                <div class="text-slate-600 dark:text-slate-300">1일 최대 ${maxDoses}회</div>
+                            </div>
+                            <div class="p-1.5 rounded-lg bg-white dark:bg-night-card border border-slate-200 dark:border-night-border">
+                                <div class="text-slate-500">하루 최대 허용량 (${ing.maxMgPerKgDay}mg/kg)</div>
+                                <div class="text-slate-800 dark:text-slate-100">${calc ? `${fmtNum(Math.round(calc.maxDayMg))}mg` : `${ing.maxMgPerKgDay}mg/kg`}</div>
+                                <div class="text-rose-600 dark:text-rose-400">${calc ? `최대 ${fmtNum(round1(calc.maxDayMl))}mL` : '몸무게 입력 시 계산'}</div>
+                            </div>
+                            <div class="p-1.5 rounded-lg bg-white dark:bg-night-card border border-slate-200 dark:border-night-border">
+                                <div class="text-slate-500">오늘 먹은 양 · 남은 가능량</div>
+                                <div class="text-slate-800 dark:text-slate-100">${fmtNum(round1(st.totalMl))}mL (${st.count}회)</div>
+                                <div class="${remaining !== null && remaining <= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">${calc ? (remaining <= 0 ? '남은 양 0mL — 더 먹이면 안 돼요!' : `남은 양 ${fmtNum(round1(remaining))}mL`) : `남은 횟수 ${Math.max(0, maxDoses - countShown)}회`}</div>
+                            </div>
+                        </div>
+                        ${calc ? `<div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-night-card overflow-hidden"><div class="h-full rounded-full ${barCls} transition-all duration-500" style="width:${pct}%"></div></div>` : ''}
+                    </div>`;
+                }).join('');
+            }
+        }
+
+        function renderFeverNowPanel(day, ageInfo, limits) {
+            const el = document.getElementById('fever-now-panel');
+            if (!el) return;
+            const now = Date.now();
+            const blocks = FEVER_INGREDIENT_ORDER.map(id => {
+                const ing = FEVER_INGREDIENTS[id];
+                const st = day.stats[id];
+                const allowed = isIngredientAllowedForAge(id, ageInfo);
+                const maxDoses = ing.maxDailyDoses;
+                const isIbuDex = ing.doseGroup === 'ibudex';
+                if (!allowed) {
+                    return `<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-night-elevated text-[0.7rem] font-extrabold">
+                        <span class="text-slate-500">${ing.name}</span>
+                        <span class="text-rose-500 font-black">${ageInfo.group === 'under3' ? '복용 금지 (3개월 미만)' : '6개월 미만 제한'}</span>
+                    </div>`;
+                }
+                if (!st.lastTs) {
+                    return `<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-night-elevated text-[0.7rem] font-extrabold">
+                        <span class="text-slate-700 dark:text-slate-200">${ing.name} <span class="text-slate-400">· 오늘 0/${maxDoses}회${isIbuDex ? ' (이부+덱시 합산)' : ''}</span></span>
+                        <span class="text-slate-400">오늘 복용 없음</span>
+                    </div>`;
+                }
+                const elapsedMin = Math.max(0, (now - st.lastTs) / 60000);
+                const needMin = ing.minIntervalH * 60;
+                const canSame = elapsedMin >= needMin;
+                const sameTxt = canSame
+                    ? `<span class="text-emerald-600 dark:text-emerald-400 font-black">✅ 같은 성분 재복용 가능 (${ing.minIntervalH}시간 경과)</span>`
+                    : `<span class="text-amber-600 dark:text-amber-400 font-black">⏳ 같은 성분 재복용까지 ${formatMinutesHuman(needMin - elapsedMin)} 남음</span>`;
+                const over = (isIbuDex ? day.ibuDexCount : st.count) >= maxDoses;
+                return `<div class="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-night-elevated border border-slate-200 dark:border-night-border text-[0.7rem] font-extrabold">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span class="text-slate-800 dark:text-slate-100">${ing.name} <span class="text-slate-500">· 오늘 ${isIbuDex ? day.ibuDexCount : st.count}/${maxDoses}회${isIbuDex ? ' (이부+덱시 합산)' : ''} · ${fmtNum(round1(st.totalMl))}mL</span></span>
+                        <span class="text-slate-500">마지막 ${formatTime12(st.lastTime)} (${formatElapsedLong(now - st.lastTs)})</span>
+                    </div>
+                    <div class="mt-1 flex items-center justify-between gap-2 flex-wrap">
+                        ${over ? '<span class="text-rose-600 dark:text-rose-400 font-black">🚫 오늘 최대 횟수 도달 — 더 이상 먹이면 안 돼요!</span>' : sameTxt}
+                    </div>
+                </div>`;
+            }).join('');
+
+            // 교차복용 가능 시간 계산 (아세트 ↔ 이부/덱시, 최소 2~3시간)
+            const lastOf = (ids) => {
+                let best = null;
+                ids.forEach(id => {
+                    const ts = day.stats[id].lastTs;
+                    if (ts && (!best || ts > best.ts)) best = { ts, ing: id };
+                });
+                return best;
+            };
+            const lastAcet = lastOf(['acet']);
+            const lastIbuDex = lastOf(['ibu', 'dex']);
+            let crossHtml = '';
+            const CROSS_MIN_MIN = 120; // 최소 2시간
+            const CROSS_REC_MIN = 180; // 권장 3시간
+            if (!lastAcet && !lastIbuDex) {
+                crossHtml = `<div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-[0.7rem] font-extrabold text-indigo-800 dark:text-indigo-200">💡 교차복용: 오늘 해열제 기록이 없어요. 한 가지 성분을 먼저 먹인 뒤, 2~3시간 지나도 고열이 계속될 때만 다른 계열을 고려하세요.</div>`;
+            } else {
+                const lastAny = (lastAcet && lastIbuDex) ? (lastAcet.ts > lastIbuDex.ts ? lastAcet : lastIbuDex) : (lastAcet || lastIbuDex);
+                const isLastAcet = lastAny.ing === 'acet';
+                const nextGroup = isLastAcet ? '이부프로펜·덱시부프로펜' : '아세트아미노펜';
+                const elapsed = (now - lastAny.ts) / 60000;
+                let sameLine = '';
+                if (isLastAcet) {
+                    const sameMin = 240; // 4시간(최소)
+                    sameLine = elapsed >= sameMin ? `아세트아미노펜 재복용 가능 (${formatMinutesHuman(elapsed)} 경과)` : `아세트아미노펜 재복용까지 ${formatMinutesHuman(sameMin - elapsed)} 남음 (최소 4시간)`;
+                } else {
+                    const sameMin = 360; // 6시간(최소)
+                    sameLine = elapsed >= sameMin ? `이부/덱시 계열 재복용 가능 (${formatMinutesHuman(elapsed)} 경과)` : `이부/덱시 계열 재복용까지 ${formatMinutesHuman(sameMin - elapsed)} 남음 (최소 6시간)`;
+                }
+                let crossStatus;
+                if (elapsed >= CROSS_REC_MIN) crossStatus = `✅ ${nextGroup} 교차복용 가능 시간 (${formatMinutesHuman(elapsed)} 경과 — 권장 3시간 이상 경과)`;
+                else if (elapsed >= CROSS_MIN_MIN) crossStatus = `✅ ${nextGroup} 교차복용 가능 (최소 2시간 경과 · 권장 3시간까지 ${formatMinutesHuman(CROSS_REC_MIN - elapsed)} 남음)`;
+                else crossStatus = `⏳ ${nextGroup} 교차복용까지 최소 ${formatMinutesHuman(CROSS_MIN_MIN - elapsed)} 남음 (권장 3시간: ${formatMinutesHuman(CROSS_REC_MIN - elapsed)} 후)`;
+                const crossNote = ageInfo.group !== '6plus'
+                    ? `<div class="text-rose-600 dark:text-rose-400 font-black">생후 6개월 미만은 교차복용하지 말고 아세트아미노펜만 사용하세요(의사 지시 시 예외).</div>`
+                    : '';
+                crossHtml = `<div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-[0.7rem] font-extrabold text-indigo-900 dark:text-indigo-100 space-y-1">
+                    <div class="text-[0.75rem] font-black text-indigo-800 dark:text-indigo-200">🔄 지금 교차복용 가능한가요?</div>
+                    <div>마지막 해열제: <b>${isLastAcet ? '아세트아미노펜' : '이부/덱시부프로펜'}</b> · ${formatTime12(lastAny.ts)} (${formatElapsedLong(now - lastAny.ts)} 경과)</div>
+                    <div>${sameLine}</div>
+                    <div>${crossStatus}</div>
+                    ${crossNote}
+                    <div class="text-[0.65rem] text-indigo-700 dark:text-indigo-300">※ 고열 지속 시 의사·약사 상의 후 교차복용 · 이부프로펜 ↔ 덱시부프로펜은 같은 계열(NSAIDs)이라 교차복용 금지!</div>
+                </div>`;
+            }
+            el.innerHTML = blocks + crossHtml;
+        }
+
+        function updateTempAndMedSummary() {
+            const tempValEl = document.getElementById('summary-temp-value');
+            const tempStatusEl = document.getElementById('summary-temp-status');
+            const tempElapsedEl = document.getElementById('summary-temp-elapsed');
+            const medCountEl = document.getElementById('summary-med-count');
+            const medLastEl = document.getElementById('summary-med-last');
+            const medWarnEl = document.getElementById('summary-med-warning');
+
+            // 🌡️ 최근 체온 (가장 최근 기록)
+            const tempRecs = records.filter(r => r.type === 'temp' && r.temp != null)
+                .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            const lastTemp = tempRecs[0];
+            if (lastTemp) {
+                const st = getTempStatus(lastTemp.temp);
+                if (tempValEl) tempValEl.textContent = `${Number(lastTemp.temp).toFixed(1)}℃`;
+                if (tempStatusEl) {
+                    tempStatusEl.textContent = st.label;
+                    tempStatusEl.className = `px-2 py-0.5 rounded-full text-[0.7rem] font-black border ${st.cls}`;
+                }
+                if (tempElapsedEl) {
+                    tempElapsedEl.dataset.ts = lastTemp.timestamp;
+                    tempElapsedEl.textContent = formatElapsedLong(Date.now() - new Date(lastTemp.timestamp).getTime());
+                }
+            } else {
+                if (tempValEl) tempValEl.textContent = '—';
+                if (tempStatusEl) {
+                    tempStatusEl.textContent = '기록 없음';
+                    tempStatusEl.className = 'px-2 py-0.5 rounded-full bg-white dark:bg-night-card border border-sky-200 dark:border-sky-900 text-slate-500 text-[0.7rem] font-black';
+                }
+                if (tempElapsedEl) { delete tempElapsedEl.dataset.ts; tempElapsedEl.textContent = '-'; }
+            }
+
+            // 💊 오늘 투약 (오늘 날짜 기준)
+            const today = getTodayStr();
+            const todayMeds = records.filter(r => r.type === 'med' && r.dateStr === today)
+                .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            if (medCountEl) medCountEl.textContent = `${todayMeds.length}회`;
+            const lastMed = todayMeds[0];
+            if (medLastEl) {
+                if (lastMed) {
+                    let label;
+                    if (lastMed.kind === 'antipyretic') label = `${lastMed.productName || lastMed.ingredientName || '해열제'} ${fmtMl(lastMed.doseMl)}mL`;
+                    else label = lastMed.name || '약';
+                    medLastEl.textContent = `${formatTime12(lastMed.timestamp)} · ${label}`;
+                } else {
+                    medLastEl.textContent = '기록 없음';
+                }
+            }
+            const limits = evaluateFeverLimits(today);
+            if (medWarnEl) medWarnEl.classList.toggle('hidden', !limits.exceeded);
+        }
+
+        // ---------- 🎙️ 음성/단축어 텍스트 파싱 헬퍼 (체온·약·해열제) ----------
+        function extractTempFromText(text) {
+            const t = String(text || '');
+            let m = t.match(/(?:체온|체\s*온|열)\s*(?:이|은|는|가|이요|은요|는요)?\s*[:]?\s*(\d{2}(?:\.\d{1,2})?)/);
+            if (!m) m = t.match(/(3[4-9](?:\.\d{1,2})?|4[0-2](?:\.\d{1,2})?)\s*(?:도|℃|°c|°)/i);
+            if (!m) return null;
+            const v = parseFloat(m[1]);
+            if (!isFinite(v) || v < 34.0 || v > 42.5) return null;
+            return Math.round(v * 10) / 10;
+        }
+
+        function matchFeverFromText(text) {
+            const t = String(text || '');
+            // 1) 제품/색깔 이름 (구체적인 것부터)
+            const productPatterns = [
+                { id: 'coldawon_kids_ibufen', re: /(?:콜대원\s*키즈\s*이부펜|키즈\s*이부펜)/ },
+                { id: 'coldawon_kidspen', re: /(?:콜대원\s*키즈\s*펜|콜대원\s*펜|키즈\s*펜)/ },
+                { id: 'champ_red', re: /(?:빨간\s*챔프|챔프\s*빨강|챔프\s*빨간|빨강\s*챔프)/ },
+                { id: 'champ_blue', re: /(?:파란\s*챔프|챔프\s*파랑|챔프\s*파란|파랑\s*챔프)/ },
+                { id: 'tylenol', re: /타이레놀/ },
+                { id: 'setofen', re: /세토펜/ },
+                { id: 'burufen', re: /(?:부루펜|브루펜)/ },
+                { id: 'maxibukids', re: /(?:맥시부킨|맥시부\s*키즈)/ },
+                { id: 'maxibufen', re: /맥시부펜/ },
+                { id: 'anifen', re: /애니펜/ }
+            ];
+            for (const pp of productPatterns) {
+                if (pp.re.test(t)) {
+                    const p = getFeverProduct(pp.id);
+                    if (p) return { ingredient: p.ingredient, productId: p.id };
+                }
+            }
+            // 2) 성분 이름
+            if (/덱시부프로펜|덱시부|덱시/.test(t)) return { ingredient: 'dex', productId: null };
+            if (/이부프로펜|이부|캐롤/.test(t)) return { ingredient: 'ibu', productId: null };
+            if (/아세트아미노펜|아세트|타노펜/.test(t)) return { ingredient: 'acet', productId: null };
+            // 3) 색깔 없는 '챔프' · 일반 '해열제'는 현재 선택된 성분으로
+            if (/챔프|해열제|해열/.test(t)) return { ingredient: settings.feverIngredient || 'acet', productId: null };
+            return null;
+        }
+
+        function matchGeneralMedText(text) {
+            const t = String(text || '');
+            const m = t.match(/(아침\s*약|점심\s*약|저녁\s*약|자기\s*전\s*약|자기전\s*약|취침\s*전\s*약|취침전\s*약|감기\s*약|콧물\s*약|기침\s*약|항생제|유산균|비타민|영양제|소화제|진통제|연고|안약|약\s*먹|약먹)/);
+            if (!m) return null;
+            let name = m[1].replace(/\s+/g, '');
+            if (/^약(먹|먹었|먹어|했어)?$/.test(name)) name = '약';
+            name = name.replace(/(먹었|먹어|먹|했어)$/, '');
+            return name || '약';
+        }
+
         // ==========================================
         // 3. 앱 상태 & 안전한 스토리지 헬퍼
         // ==========================================
@@ -1291,7 +2103,8 @@
         let profile = {
             name: '우리 아기',
             birthDate: getDefaultBirthDate(45),
-            birthOrder: 1
+            birthOrder: 1,
+            weightKg: ''
         };
 
         let settings = {
@@ -1300,7 +2113,12 @@
             layoutMode: 'auto', // 'auto' | 'landscape' | 'portrait'
             fontSizeLevel: 1,   // 0: 보통(1.0), 1: 크게(1.22), 2: 특대(1.45)
             cinemaFullscreen: false,
-            ttsEnabled: true
+            ttsEnabled: true,
+            // v5.0 해열제 · 체온 입력 상태
+            feverIngredient: 'acet',
+            feverProductId: 'champ_red',
+            feverDoseMl: 5,
+            quickTemp: 37.5
         };
 
         // 현재 적용된 지역(날씨·지역 지원정보 기준) — 기본값: 강원 횡성군
@@ -1319,6 +2137,8 @@
         let activeSleepLabel = '';   // v4.3: "두 번째 낮잠" 같은 수면 메모
         let quickFeedAmount = 140;
         let solidAmount = 80;
+        let quickTempValue = 37.5;
+        let feverTickCounter = 0;
         let currentFilter = 'all';
         let selectedStageId = null;
 
@@ -2052,6 +2872,35 @@
                 const detail = [data.stage, data.memo].filter(Boolean).join(' · ');
                 showToast(`🥣 이유식 ${data.amount}g${detail ? ' (' + detail + ')' : ''} 체크 완료!`, 'solid');
                 speakFeedback(`이유식 ${data.amount}그램 체크했습니다.`);
+            } else if (type === 'temp') {
+                const tv = Number(data.temp).toFixed(1);
+                const st = getTempStatus(data.temp);
+                const memoDetail = data.memo ? ` (${data.memo})` : '';
+                showToast(`🌡️ 체온 ${tv}℃ · ${st.label}${memoDetail} 체크 완료!`, 'temp');
+                speakFeedback(`체온 ${tv}도 ${st.label} 기록했습니다.`);
+            } else if (type === 'med') {
+                if (data.kind === 'antipyretic') {
+                    const ing = getFeverIngredient(data.ingredient);
+                    const nm = data.productName || ing.name;
+                    showToast(`💊 ${nm} ${fmtMl(data.doseMl)}mL 해열제 체크 완료!`, 'med');
+                    speakFeedback(`${nm} ${data.doseMl}밀리리터 해열제 체크했습니다.`);
+                    const ageInfo = getBabyAgeInfo();
+                    if (!isIngredientAllowedForAge(data.ingredient, ageInfo)) {
+                        setTimeout(() => {
+                            showToast(ageInfo.group === 'under3'
+                                ? '🚨 생후 3개월 미만 해열제 임의 복용 금지! 38℃ 이상은 즉시 소아과 진료!'
+                                : '⚠️ 생후 6개월 미만은 이부/덱시부프로펜 사용 제한 — 아세트아미노펜만 가능해요.', 'danger');
+                        }, 400);
+                    }
+                    if (evaluateFeverLimits(record.dateStr).exceeded) {
+                        setTimeout(() => {
+                            showToast('🚫 오늘 하루 최대 용량(횟수)에 도달했어요! 더 이상 먹이면 안 돼요!', 'danger');
+                        }, 800);
+                    }
+                } else {
+                    showToast(`💊 ${data.name || '약'} 체크 완료!`, 'med');
+                    speakFeedback(`${data.name || '약'} 체크했습니다.`);
+                }
             }
             return record;
         }
@@ -2151,7 +3000,11 @@
             const amountLabel = document.getElementById('edit-amount-label');
             const memoGroup = document.getElementById('edit-memo-group');
             const memoInput = document.getElementById('edit-record-memo');
+            const memoLabel = document.getElementById('edit-memo-label');
             memoGroup.classList.add('hidden');
+            amountInput.step = '1';
+            if (memoLabel) memoLabel.textContent = '메모 (단계 · 메뉴)';
+            if (memoInput) memoInput.placeholder = '예: 죽 · 애호박죽';
             if (rec.type === 'feed') {
                 amountGroup.classList.remove('hidden');
                 amountInput.value = rec.amount;
@@ -2166,6 +3019,32 @@
                 if (amountLabel) amountLabel.textContent = '이유식 양 (g)';
                 memoGroup.classList.remove('hidden');
                 memoInput.value = [rec.stage, rec.memo].filter(Boolean).join(' · ');
+            } else if (rec.type === 'temp') {
+                amountGroup.classList.remove('hidden');
+                amountInput.step = '0.1';
+                amountInput.value = Number(rec.temp).toFixed(1);
+                if (amountLabel) amountLabel.textContent = '체온 (℃) — 0.1℃ 단위';
+                memoGroup.classList.remove('hidden');
+                if (memoLabel) memoLabel.textContent = '메모 (선택)';
+                if (memoInput) memoInput.placeholder = '예: 이마체온, 목욕 후';
+                memoInput.value = rec.memo || '';
+            } else if (rec.type === 'med') {
+                if (rec.kind === 'antipyretic') {
+                    amountGroup.classList.remove('hidden');
+                    amountInput.step = '0.1';
+                    amountInput.value = rec.doseMl;
+                    if (amountLabel) amountLabel.textContent = `해열제 투약량 (mL) — ${rec.productName || rec.ingredientName || ''}`;
+                    memoGroup.classList.remove('hidden');
+                    if (memoLabel) memoLabel.textContent = '메모 (선택)';
+                    if (memoInput) memoInput.placeholder = '예: 열 38.5, 목욕 후';
+                    memoInput.value = rec.memo || '';
+                } else {
+                    amountGroup.classList.add('hidden');
+                    memoGroup.classList.remove('hidden');
+                    if (memoLabel) memoLabel.textContent = '약 이름 · 메모';
+                    if (memoInput) memoInput.placeholder = '예: 아침약, 유산균';
+                    memoInput.value = rec.name || rec.memo || '';
+                }
             } else {
                 amountGroup.classList.add('hidden');
             }
@@ -2175,7 +3054,9 @@
         function saveEditedRecord() {
             const id = document.getElementById('edit-record-id').value;
             const timeVal = document.getElementById('edit-record-time').value;
-            const amountVal = parseInt(document.getElementById('edit-record-amount').value, 10);
+            const amountRaw = document.getElementById('edit-record-amount').value;
+            const amountVal = parseInt(amountRaw, 10);
+            const amountFloat = parseFloat(amountRaw);
             const rec = records.find(r => r.id === id);
             if (!rec) return;
 
@@ -2194,6 +3075,29 @@
                 rec.memo = memoEl ? memoEl.value.trim() : '';
                 rec.note = rec.memo;
                 rec.stage = '';
+            }
+            if (rec.type === 'temp') {
+                if (!isNaN(amountFloat) && amountFloat >= 34.0 && amountFloat <= 42.5) {
+                    rec.temp = Math.round(amountFloat * 10) / 10;
+                }
+                const memoEl = document.getElementById('edit-record-memo');
+                rec.memo = memoEl ? memoEl.value.trim() : '';
+                rec.note = rec.memo;
+            }
+            if (rec.type === 'med') {
+                const memoEl = document.getElementById('edit-record-memo');
+                const memoVal = memoEl ? memoEl.value.trim() : '';
+                if (rec.kind === 'antipyretic') {
+                    if (!isNaN(amountFloat) && amountFloat > 0 && amountFloat <= 30) {
+                        rec.doseMl = Math.round(amountFloat * 10) / 10;
+                        const conc = Number(rec.concMgPerMl) || getFeverIngredient(rec.ingredient).concMgPerMl;
+                        rec.doseMg = round1(rec.doseMl * conc);
+                    }
+                    rec.memo = memoVal;
+                    rec.note = memoVal;
+                } else {
+                    if (memoVal) { rec.name = memoVal; rec.memo = memoVal; }
+                }
             }
 
             records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
@@ -2296,6 +3200,11 @@
                 combinedCountEl.textContent = `총 ${feedRecords.length + solidRecords.length}회`;
             }
 
+            // 🌡️ 최근 체온 · 💊 오늘 투약 요약 + 💊 해열제 용량/교차복용 가이드
+            updateTempAndMedSummary();
+            renderFeverGuide();
+            renderFeverInputUI();
+
             renderTimeline(dayRecords);
             updateElapsedTimers();
             updateSleepUI();
@@ -2336,6 +3245,20 @@
                     icon = '🥣';
                     title = `이유식 ${rec.amount}g`;
                     sub = [rec.stage, rec.memo, rec.method || '이유식 체크'].filter(Boolean).join(' · ');
+                } else if (rec.type === 'temp') {
+                    icon = '🌡️';
+                    const tst = getTempStatus(rec.temp);
+                    title = `체온 ${Number(rec.temp).toFixed(1)}℃ (${tst.label})`;
+                    sub = [rec.memo, rec.method || '체온 체크'].filter(Boolean).join(' · ');
+                } else if (rec.type === 'med') {
+                    icon = '💊';
+                    if (rec.kind === 'antipyretic') {
+                        title = `${rec.productName || rec.ingredientName || '해열제'} ${fmtMl(rec.doseMl)}mL`;
+                        sub = [rec.ingredientName ? `${rec.ingredientName}${rec.doseMg ? ' ' + fmtNum(round1(rec.doseMg)) + 'mg' : ''}` : '', rec.memo, rec.method || '해열제 체크'].filter(Boolean).join(' · ');
+                    } else {
+                        title = rec.name || '약';
+                        sub = [rec.memo, rec.method || '약 체크'].filter(Boolean).join(' · ');
+                    }
                 }
 
                 return `
@@ -2387,6 +3310,16 @@
 
             const lastSolid = records.find(r => r.type === 'solid');
             document.getElementById('last-solid-elapsed').textContent = lastSolid ? formatElapsed(now - new Date(lastSolid.timestamp)) : '-';
+
+            // 🌡️ 최근 체온 경과 시간(1초마다) + 💊 해열제 가이드 실시간 갱신(10초마다)
+            const tempElapsedEl = document.getElementById('summary-temp-elapsed');
+            if (tempElapsedEl && tempElapsedEl.dataset.ts) {
+                tempElapsedEl.textContent = formatElapsedLong(now - new Date(tempElapsedEl.dataset.ts).getTime());
+            }
+            feverTickCounter = (feverTickCounter + 1) % 10;
+            if (feverTickCounter === 0) {
+                try { renderFeverGuide(); } catch (e) {}
+            }
             updateSleepUI();
         }
 
@@ -2478,7 +3411,7 @@
         // v4.3: 실제로 쓰는 구어체까지 넓게 인식 ("수유200했어", "똥 쌌어", "쉬했어",
         //       "두번째 낮잠시작", "밤잠 끝났어", "잠 깼어" 등) → 450ms 즉시 확정 대상 판별에도 사용
         function hasCommandKeyword(text) {
-            return /(이유식|이유\s*식|미음|진밥|죽|밥|퓨레|수유|분유|모유|직수|젖|우유|맘마|기저귀|기저기|대변|소변|대소변|응아|응가|오줌|똥|쉬했|쉬야|잠|낮잠|밤잠|잠들|재웠|재우|취침|수면|일어났|기상|깼|갈았|교체|쌌|먹었|먹였|줬)/.test(text || '');
+            return /(이유식|이유\s*식|미음|진밥|죽|밥|퓨레|수유|분유|모유|직수|젖|우유|맘마|기저귀|기저기|대변|소변|대소변|응아|응가|오줌|똥|쉬했|쉬야|잠|낮잠|밤잠|잠들|재웠|재우|취침|수면|일어났|기상|깼|갈았|교체|쌌|먹었|먹였|줬|체온|열\s*\d|해열제|아침\s*약|점심\s*약|저녁\s*약|자기\s*전\s*약|취침\s*전\s*약|감기\s*약|콧물\s*약|기침\s*약|약\s*먹|챔프|타이레놀|부루펜|브루펜|맥시부펜|맥시부킨|애니펜|세토펜|콜대원|아세트|이부프로펜|덱시|타노펜|캐롤|유산균|비타민|항생제)/.test(text || '');
         }
 
         // v4.3: 450ms 중간 결과 확정 타이머 제어
@@ -3148,6 +4081,54 @@
             document.getElementById('voice-transcript-text').innerHTML =
                 `✅ 인식됨: <strong class="text-blue-700 dark:text-blue-300">"${cleanedText}"</strong>`;
 
+            // 🌡️ 체온: "열 38.2도" · "체온 37.5도" · "38.3도" (다른 기록보다 먼저 검사)
+            const tempVal = extractTempFromText(normalized);
+            if (tempVal !== null) {
+                const st = getTempStatus(tempVal);
+                exec(() => addRecord('temp', { temp: tempVal, memo: '', method: sourceLabel }));
+                return `체온 ${tempVal.toFixed(1)}도 ${st.label} 기록했습니다`;
+            }
+
+            // 💊 약 · 해열제: 수유의 '먹었'보다 먼저 검사!
+            //  "맥시부펜 먹었어" · "해열제 빨간 챔프 먹었어" · "파란챔프 먹었어" · "아세트아미노펜 5ml" · "점심약 먹었어" 등
+            const feverHit = matchFeverFromText(normalized);
+            if (feverHit) {
+                const ingId = feverHit.ingredient;
+                const ing = getFeverIngredient(ingId);
+                const prod = feverHit.productId ? getFeverProduct(feverHit.productId) : null;
+                const productName = prod ? prod.name : ing.name;
+                const conc = prod ? prod.concMgPerMl : ing.concMgPerMl;
+                const mlMatch = normalized.match(/(\d+(?:\.\d+)?)\s*(?:ml|미리|미리터|밀리|밀리리터|cc|씨씨)/i);
+                let doseMl = 0;
+                if (mlMatch) doseMl = parseFloat(mlMatch[1]);
+                else {
+                    const numMatch = normalized.match(/(\d+(?:\.\d+)?)/);
+                    if (numMatch) {
+                        const v = parseFloat(numMatch[1]);
+                        if (v >= 0.5 && v <= 30) doseMl = v;
+                    }
+                }
+                if (!(doseMl >= 0.5 && doseMl <= 30)) doseMl = getDefaultDoseMlFor(ingId);
+                doseMl = Math.round(doseMl * 10) / 10;
+                settings.feverIngredient = ingId;
+                const prods = getFeverProductsByIngredient(ingId);
+                settings.feverProductId = prod ? prod.id : (prods[0] ? prods[0].id : settings.feverProductId);
+                settings.feverDoseMl = doseMl;
+                saveState();
+                exec(() => addRecord('med', {
+                    kind: 'antipyretic', ingredient: ingId, ingredientName: ing.name,
+                    productId: prod ? prod.id : '', productName,
+                    doseMl, concMgPerMl: conc, doseMg: round1(doseMl * conc),
+                    memo: '', method: sourceLabel
+                }));
+                return `${productName} ${ing.name} ${doseMl}밀리리터 해열제 체크했습니다`;
+            }
+            const generalMedName = matchGeneralMedText(normalized);
+            if (generalMedName) {
+                exec(() => addRecord('med', { kind: 'pill', name: generalMedName, memo: '', method: sourceLabel }));
+                return `${generalMedName} 체크했습니다`;
+            }
+
             // 🥣 이유식 (수유보다 먼저 검사: "이유식 먹었어"의 '먹었'과 겹치지 않도록)
             if (/(이유식|이유\s*식|미음|진밥|죽|밥|퓨레)/.test(normalized)) {
                 const gMatch = normalized.match(/(\d+)\s*(g|그램|그람|그릇)?/i);
@@ -3377,6 +4358,8 @@
                 document.getElementById('input-baby-name').value = profile.name || '';
                 document.getElementById('input-baby-birth').value = profile.birthDate || '';
                 document.getElementById('input-birth-order').value = String(profile.birthOrder || 1);
+                const weightInput = document.getElementById('input-baby-weight');
+                if (weightInput) weightInput.value = (profile.weightKg === '' || profile.weightKg == null) ? '' : profile.weightKg;
             }
             if (id === 'location-modal') {
                 document.getElementById('select-region-preset').value = locationState.regionKey || 'gangwon_hoengseong';
@@ -3418,13 +4401,22 @@
             const nameVal = document.getElementById('input-baby-name').value.trim();
             const birthVal = document.getElementById('input-baby-birth').value;
             const orderVal = parseInt(document.getElementById('input-birth-order').value || '1', 10);
+            const weightInput = document.getElementById('input-baby-weight');
+            const weightRaw = weightInput ? weightInput.value.trim() : '';
             if (nameVal) profile.name = nameVal;
             if (birthVal) profile.birthDate = birthVal;
             profile.birthOrder = orderVal;
+            if (weightRaw === '') profile.weightKg = '';
+            else {
+                const w = parseFloat(weightRaw);
+                profile.weightKg = isFinite(w) ? Math.max(0, Math.min(50, w)) : '';
+            }
 
             window._userAdjustedQuickFeed = false;
             selectedStageId = null;
             saveState();
+            syncWeightInputs();
+            autoSetFeverDose();
             updateProfileAndGuideUI();
             renderLocationAndPrograms();
             renderDashboard();
@@ -3481,6 +4473,9 @@
                 solid: 'bg-orange-600 text-white',
                 diaper: 'bg-emerald-600 text-white',
                 sleep: 'bg-indigo-600 text-white',
+                temp: 'bg-sky-600 text-white',
+                med: 'bg-violet-600 text-white',
+                danger: 'bg-rose-700 text-white',
                 warn: 'bg-amber-600 text-white',
                 info: 'bg-slate-900 dark:bg-slate-700 text-white'
             };
@@ -3524,6 +4519,14 @@
                             ? '📱 Galaxy 빅스비 호출대기 & 루틴 자동 체크 지원'
                             : '🎙️ 갤럭시(빅스비) · 아이폰(Siri) 크로스 플랫폼 음성인식');
                 }
+
+                // v5.0: 체온 · 해열제 입력 상태 초기화
+                quickTempValue = Number(settings.quickTemp) || 37.5;
+                const quickTempEl = document.getElementById('quick-temp-value');
+                if (quickTempEl) quickTempEl.textContent = quickTempValue.toFixed(1);
+                syncWeightInputs();
+                autoSetFeverDose();
+                renderFeverInputUI();
 
                 const pickerEl = document.getElementById('log-date-picker');
                 if (pickerEl) pickerEl.value = formatDateInput(new Date());
